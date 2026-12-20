@@ -1,0 +1,23 @@
+fabiM680x0
+Copyright 2026 John Fabienke
+
+This repository is dual-licensed under either the Apache License, Version 2.0
+(see LICENSE-APACHE) or the MIT license (see LICENSE-MIT), at your option.
+
+Scope & Provenance
+------------------
+This repository contains original, project-authored RTL, simulation testbenches,
+bare-metal 68030 C/assembly workloads, pin constraints, build scripts, and
+engineering documentation for the fabiM680x0 (fabim68k) 68EC030-class softcore
+processor and Amiga Base64 / Alveo U50C platforms.
+
+This repository intentionally contains ZERO external vendor device databases,
+ZERO proprietary FPGA tool artifacts or bitstreams, ZERO GPL third-party 68k
+implementations, and ZERO Motorola/Amiga copyrighted ROM images (Kickstart or
+Workbench). Every build and verification target runs using independently
+available open-source tools (Icarus Verilog, Verilator, Yosys, nextpnr-ecp5,
+Project Trellis ecppack, m68k-elf-gcc, and/or fabiFPGA).
+
+Hardware interface references (Base64 Rev C carrier schematic, iCESugar-Pro
+v1.3 pinout, MC68000/MC68030 architectural manuals, and OAHR Autoconfig IDs)
+are cited in docs/refs/sources.md.

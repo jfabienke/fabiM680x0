@@ -1,0 +1,24 @@
+# Reproducible Yosys UltraScale+ synthesis script for fabiM680x0 (`mxrt_personality`).
+# Run from the repository root:
+#   yosys -s toolchains/fabifpga/synth_u50c.ys
+#
+# Uses `-DXILINX_XCUP` so `m68k_dsp_mul16` instantiates DSP48E2 and
+# `m68k_fastram_uram128k` instantiates 4 x URAM288_BASE.
+
+read_verilog -DSYNTHESIS -DXILINX_XCUP \
+    rtl/memory/amiga_addr_decode.v \
+    rtl/cpu/cpu68ec030_alu.v \
+    rtl/cpu/m68k_dsp_mul16.v \
+    rtl/cpu/cpu68ec030_muldiv.v \
+    rtl/cpu/m68k_regfile_ebr.v \
+    rtl/cpu/m68k_decode_rom.v \
+    rtl/cpu/cpu68ec030.v \
+    rtl/cache/m68k_cache_subsys.v \
+    rtl/memory/m68k_fastram_uram128k.v \
+    platforms/u50c/fabim68k_u50_sys.v \
+    platforms/u50c/mxrt_personality.v
+
+synth_xilinx -family xcup -top mxrt_personality -noiopad -noclkbuf -abc9 -flatten
+check -assert
+stat
+write_json build/u50c/mxrt_personality.json

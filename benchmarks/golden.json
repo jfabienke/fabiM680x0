@@ -1,0 +1,73 @@
+{
+  "schema": "fabim680x0.golden_benchmarks.v1",
+  "core_variant": "reply-tag",
+  "u50c_silicon_reference": {
+    "part": "xcu50",
+    "verified_mhz": 195.0,
+    "qualification": "3 x 7/7 consecutive bit-exact PASS",
+    "memory_model": "single-cycle 128 KB URAM Fast RAM + 8 KB I$ + 8 KB D$"
+  },
+  "boot_rom_bist": {
+    "timed_cycles": 280110,
+    "bus_ops": 172153,
+    "digest": "0xd7d882a3",
+    "pc_crc": "0x160c28dd",
+    "store_crc": "0xc8f26af4",
+    "verdict": "0xaa"
+  },
+  "workloads": {
+    "dhrystone": {
+      "description": "Dhrystone 2.1 (50,000 runs)",
+      "digest": "0xd210935a",
+      "instructions": 23700014,
+      "u50c_cycles": 50950609,
+      "u50c_ipc": 0.46516,
+      "u50c_dmips_per_mhz": 0.5585,
+      "u50c_dmips_195mhz": 108.91,
+      "base64_sdram_cycles": 51345189,
+      "base64_sdram_ipc": 0.46158,
+      "base64_sdram_dmips_per_mhz": 0.5542
+    },
+    "coremark": {
+      "description": "CoreMark-class integer suite (250 iterations)",
+      "digest": "0x79edfed0",
+      "instructions": 17940833,
+      "u50c_cycles": 30508096,
+      "u50c_ipc": 0.58807,
+      "u50c_iter_per_s_per_mhz": 8.1945,
+      "u50c_iter_per_s_195mhz": 1598.0,
+      "base64_sdram_cycles": 30543758,
+      "base64_sdram_ipc": 0.58738
+    },
+    "raytracer": {
+      "description": "Fixed-point 3D reflective raytracer (128x64 RGB565)",
+      "digest": "0x31d5ffcd",
+      "framebuffer_bytes": 16384,
+      "u50c_cycles": 32815257,
+      "u50c_fps_195mhz": 5.94
+    },
+    "crypto_lz4": {
+      "description": "FIPS 180-4 SHA-256 + RFC 8439 ChaCha20 + LZ4 round-trip",
+      "digest": "0x8dd65ec5",
+      "u50c_cycles": 17518127
+    },
+    "forth": {
+      "description": "Bare-metal Forth interpreter/VM",
+      "digest": "0xcc1354fa",
+      "u50c_cycles": 16118198
+    },
+    "isa_cache_torture": {
+      "description": "68EC030 bitfield, 64-bit mul/div, BCD, VBR/exceptions, 24 KB D$ thrash & 8-site SMC",
+      "digest": "0x68030a11",
+      "u50c_cycles": 332043,
+      "pc_crc": "0xf9d3cd2c",
+      "store_crc": "0x43a5e831",
+      "smc_events": 8
+    },
+    "monitor_shell": {
+      "description": "Bare-metal monitor shell (info/peek/poke/hexdump/crc/runcode/sieve)",
+      "digest": "0x01100a5f",
+      "u50c_cycles": 181774
+    }
+  }
+}

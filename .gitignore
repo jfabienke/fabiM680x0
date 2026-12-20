@@ -1,0 +1,24 @@
+# Simulation & synthesis build outputs
+build/
+sim/build/
+benchmarks/build/
+*.vvp
+*.vcd
+*.fst
+*.lxt2
+*.json
+!benchmarks/golden.json
+*.config
+*.bit
+*.fasm
+*.log
+*.html
+obj_dir/
+
+# Compiled benchmark objects live under benchmarks/build/ (ignored above)
+benchmarks/*_host
+
+# Python & OS artifacts
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,101 @@
+module turbomem_diag_rom (
+	clk,
+	word_addr,
+	rdata
+);
+	input wire clk;
+	input wire [11:0] word_addr;
+	output wire [15:0] rdata;
+	(* ram_style = "block" *) reg [15:0] rom_mem [0:255];
+	integer i;
+	initial begin
+		for (i = 0; i < 256; i = i + 1) rom_mem[i] = 16'h0000;
+		rom_mem[0] = 16'h9000;
+		rom_mem[1] = 16'h00a0;
+		rom_mem[2] = 16'h003c;
+		rom_mem[3] = 16'h000e;
+		rom_mem[4] = 16'h0012;
+		rom_mem[5] = 16'h0000;
+		rom_mem[6] = 16'h0000;
+		rom_mem[7] = 16'h7000;
+		rom_mem[8] = 16'h4e75;
+		rom_mem[9] = 16'h7475;
+		rom_mem[10] = 16'h7262;
+		rom_mem[11] = 16'h6f20;
+		rom_mem[12] = 16'h6d65;
+		rom_mem[13] = 16'h6d6f;
+		rom_mem[14] = 16'h7279;
+		rom_mem[15] = 16'h0000;
+		rom_mem[16] = 16'h0000;
+		rom_mem[17] = 16'h0000;
+		rom_mem[18] = 16'h0000;
+		rom_mem[19] = 16'h0004;
+		rom_mem[20] = 16'h0040;
+		rom_mem[21] = 16'h0000;
+		rom_mem[22] = 16'h0080;
+		rom_mem[23] = 16'h0000;
+		rom_mem[24] = 16'h00c0;
+		rom_mem[25] = 16'h0000;
+		rom_mem[26] = 16'h00ff;
+		rom_mem[27] = 16'hfff8;
+		rom_mem[28] = 16'h00ff;
+		rom_mem[29] = 16'hfffc;
+		rom_mem[30] = 16'h48e7;
+		rom_mem[31] = 16'h3822;
+		rom_mem[32] = 16'h2c78;
+		rom_mem[33] = 16'h0004;
+		rom_mem[34] = 16'h0c6e;
+		rom_mem[35] = 16'h0021;
+		rom_mem[36] = 16'h0014;
+		rom_mem[37] = 16'h654c;
+		rom_mem[38] = 16'h207c;
+		rom_mem[39] = 16'h0800;
+		rom_mem[40] = 16'h0000;
+		rom_mem[41] = 16'h263c;
+		rom_mem[42] = 16'ha5a5;
+		rom_mem[43] = 16'ha5a5;
+		rom_mem[44] = 16'h43fa;
+		rom_mem[45] = 16'hffc6;
+		rom_mem[46] = 16'h7406;
+		rom_mem[47] = 16'h2019;
+		rom_mem[48] = 16'h2200;
+		rom_mem[49] = 16'hb781;
+		rom_mem[50] = 16'h2181;
+		rom_mem[51] = 16'h0800;
+		rom_mem[52] = 16'h51ca;
+		rom_mem[53] = 16'hfff4;
+		rom_mem[54] = 16'h43fa;
+		rom_mem[55] = 16'hffb2;
+		rom_mem[56] = 16'h7406;
+		rom_mem[57] = 16'h2019;
+		rom_mem[58] = 16'h2200;
+		rom_mem[59] = 16'hb781;
+		rom_mem[60] = 16'hb2b0;
+		rom_mem[61] = 16'h0800;
+		rom_mem[62] = 16'h661a;
+		rom_mem[63] = 16'h51ca;
+		rom_mem[64] = 16'hfff2;
+		rom_mem[65] = 16'h203c;
+		rom_mem[66] = 16'h0100;
+		rom_mem[67] = 16'h0000;
+		rom_mem[68] = 16'h7205;
+		rom_mem[69] = 16'h74fb;
+		rom_mem[70] = 16'h43fa;
+		rom_mem[71] = 16'hff84;
+		rom_mem[72] = 16'h4eae;
+		rom_mem[73] = 16'hfd96;
+		rom_mem[74] = 16'h7001;
+		rom_mem[75] = 16'h6002;
+		rom_mem[76] = 16'h7000;
+		rom_mem[77] = 16'h4cdf;
+		rom_mem[78] = 16'h441c;
+		rom_mem[79] = 16'h4e75;
+	end
+	reg [15:0] rom_q = 16'd0;
+	reg        in_rng_q = 1'b0;
+	always @(posedge clk) begin
+		rom_q <= rom_mem[word_addr[7:0]];
+		in_rng_q <= (word_addr[11:8] == 4'd0);
+	end
+	assign rdata = in_rng_q ? rom_q : 16'd0;
+endmodule
