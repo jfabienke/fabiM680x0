@@ -2,7 +2,7 @@
 
 The bridge is the part that makes an Amiga accept the FPGA as a 68000. The shipping gateware already does this with fx68k and with TG68k. A new core replaces that bridge only by matching its external behavior. Internal pipelining is invisible to Gary and Agnus. A missing IACK cycle is not.
 
-This document is the requirement, implemented in [`../rtl/amiga_addr_decode.sv`](../rtl/amiga_addr_decode.sv) and [`../rtl/m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv) and verified against [`../sim/tb_m68k_bus_bridge.sv`](../sim/tb_m68k_bus_bridge.sv). For a detailed comparison with the upstream `TG68k` and `fx68k` 6× bridges and the empirical hardware fixes incorporated from `base64_top.sv`, see [`../refs/base64-bridge-comparison.md`](../refs/base64-bridge-comparison.md).
+This document is the requirement, implemented in [`../rtl/memory/amiga_addr_decode.v`](../rtl/memory/amiga_addr_decode.v) and [`../platforms/base64/m68k_bus_bridge.v`](../platforms/base64/m68k_bus_bridge.v) and verified against [`../sim/tb_m68k_bus_bridge.sv`](../sim/tb_m68k_bus_bridge.sv). For a detailed comparison with the upstream `TG68k` and `fx68k` 6× bridges and the empirical hardware fixes incorporated from `base64_top.sv`, see [`refs/base64-bridge-comparison.md`](refs/base64-bridge-comparison.md).
 
 ## Signals
 

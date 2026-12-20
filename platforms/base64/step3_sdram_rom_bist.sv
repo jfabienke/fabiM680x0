@@ -41,7 +41,7 @@ module step3_sdram_rom_bist
     input  logic         resp_valid,
     input  logic [31:0]  resp_rdata,
     input  logic         resp_berr,
-    input  amiga_space_e resp_space,
+    input  logic [3:0]   resp_space,
 
     // Captured Kickstart overlay reset vectors & BIST status
     output logic [31:0]  rom_ssp,

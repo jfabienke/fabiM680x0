@@ -37,7 +37,7 @@ module tb_cpu68ec030;
     logic        req_ready;
     logic        req_write;
     logic        req_rmw;
-    bus_size_e   req_size;
+    logic [1:0]  req_size;
     logic [31:0] req_addr;
     logic [31:0] req_wdata;
     logic [2:0]  req_fc;
@@ -774,8 +774,7 @@ module tb_cpu68ec030;
             $display("PASS: tb_cpu68ec030 (%0d checks passed)", pass_cnt);
             $finish(0);
         end else begin
-            $display("FAIL: tb_cpu68ec030 (%0d failed, %0d passed)", fail_cnt, pass_cnt);
-            $finish(1);
+            $fatal(1, "FAIL: tb_cpu68ec030 (%0d failed, %0d passed)", fail_cnt, pass_cnt);
         end
     end
 

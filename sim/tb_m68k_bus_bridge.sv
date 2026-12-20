@@ -34,7 +34,7 @@ module tb_m68k_bus_bridge;
     logic        resp_berr;
     logic        resp_tas_trap;
     logic [7:0]  resp_iack_vector;
-    amiga_space_e resp_space;
+    logic [3:0]   resp_space;
     logic        resp_cacheable_i;
     logic        resp_cacheable_d;
     logic        resp_serialized;

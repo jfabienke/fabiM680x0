@@ -17,11 +17,11 @@ The baseline is the machine that carrier can host and that the shipping gateware
 | [07-bring-up.md](07-bring-up.md) | Order of work and the checks that gate the next step. |
 | [08-rejected-claims.md](08-rejected-claims.md) | Claims from the earlier full-SoC draft, and why they are not requirements. |
 
-Reference extracts and source pointers live in [`../refs/`](../refs/README.md).
+Reference extracts and source pointers live in [`refs/`](refs/README.md).
 
 ## Status
 
-This corpus is a specification. This workspace has no RTL, constraints, or timing report yet. A number in these documents is a requirement or a published fact about the carrier. It is not a measurement of a fabim68k bitstream.
+These numbered documents form the original Base64 Rev C hardware and bus specification. The canonical `reply-tag` RTL, 115-ball pin constraints, nine open-source simulation suites, bare-metal benchmarks, U50C `195 MHz` silicon proof, and ECP5 synthesis/P&R scripts now live in this repository; see [architecture-and-status.md](architecture-and-status.md) and [verification.md](verification.md) for current measured numbers. Physical Amiga 500 hardware bring-up and full `42.95 MHz` Base64 Rev C timing closure remain pending.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # FPGA budget: LFE5U-25F-6BG256C
 
-Numbers in this document are datasheet and toolchain facts. They are not a utilization report for a fabim68k bitstream. No such bitstream exists in this workspace.
+Numbers in this document are datasheet and toolchain capacity facts for the LFE5U-25F-6BG256C die and the initial bring-up ceilings. For measured synthesis and place-and-route utilization of the current canonical `reply-tag` implementation (`18,335 – 18,677` LUT4, `4,334` FF, `31` `DP16KD` EBR, `5` `MULT18X18D` DSP, `0` distributed RAM), see [architecture-and-status.md](architecture-and-status.md).
 
 ## What the die contains
 

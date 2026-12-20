@@ -626,8 +626,7 @@ module tb_step3_sdram_rom;
     initial begin
         // Watchdog timeout (~5 ms sim time)
         #5_000_000;
-        $display("FATAL: Simulation watchdog timeout!");
-        $finish(1);
+        $fatal(1, "FATAL: Simulation watchdog timeout!");
     end
 
     initial begin
@@ -807,8 +806,7 @@ module tb_step3_sdram_rom;
             $display("ALL STEP 3 SDRAM + ROM FETCH TESTS PASS");
             $finish(0);
         end else begin
-            $display("STEP 3 FAILED with %0d check errors", errors);
-            $finish(1);
+            $fatal(1, "STEP 3 FAILED with %0d check errors", errors);
         end
     end
 

@@ -48,7 +48,7 @@ From the fx68k README, because they look like hardware bugs:
 
 ## Programming
 
-Bitstreams are dropped on the iCELink virtual disk. The module is out of the Amiga when USB is attached. USB 5 V and Amiga 5 V are unprotected against each other on the module. A data-only cable is the alternative if USB must stay attached while seated. Details in the parent README and in [`../docs/02-hardware.md`](../docs/02-hardware.md).
+Bitstreams are dropped on the iCELink virtual disk. The module is out of the Amiga when USB is attached. USB 5 V and Amiga 5 V are unprotected against each other on the module. A data-only cable is the alternative if USB must stay attached while seated. Details in the parent README and in [`02-hardware.md`](../02-hardware.md).
 
 ## What fabim68k changes, and what it does not
 
@@ -61,4 +61,4 @@ Bitstreams are dropped on the iCELink virtual disk. The module is out of the Ami
 | Reset source and retry | Retry count compared with the shipping image, not assumed away |
 | Diamond or nextpnr, whichever can build the new CPU | No 4-cycle multicycle inherited from the TG68k LPF lines |
 
-The TG68k parent is the reference for "this carrier boots at all" if the fx68k image is not the one on the module under test. Its address decoder is not the map to copy. The fx68k README's map is. For a detailed RTL comparison between both upstream bridges (`rtl/m68k_bridge.sv` and `rtl/base64_fx68k/base64_top.sv`) and `fabim68k`'s [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv), see [base64-bridge-comparison.md](base64-bridge-comparison.md).
+The TG68k parent is the reference for "this carrier boots at all" if the fx68k image is not the one on the module under test. Its address decoder is not the map to copy. The fx68k README's map is. For a detailed RTL comparison between both upstream bridges (`rtl/m68k_bridge.sv` and `rtl/base64_fx68k/base64_top.sv`) and `fabim68k`'s [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v), see [base64-bridge-comparison.md](base64-bridge-comparison.md).

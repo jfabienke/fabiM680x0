@@ -31,7 +31,7 @@ module tb_zorro2_autoconfig;
     logic        resp_berr;
     logic        resp_tas_trap;
     logic [7:0]  resp_iack_vector;
-    amiga_space_e resp_space;
+    logic [3:0]   resp_space;
     logic        resp_cacheable_i;
     logic        resp_cacheable_d;
     logic        resp_serialized;
@@ -648,8 +648,7 @@ module tb_zorro2_autoconfig;
             $display("tb_zorro2_autoconfig: PASS (%0d checks)", pass_cnt);
             $finish(0);
         end else begin
-            $display("tb_zorro2_autoconfig: FAIL (%0d failed, %0d passed)", fail_cnt, pass_cnt);
-            $finish(1);
+            $fatal(1, "tb_zorro2_autoconfig: FAIL (%0d failed, %0d passed)", fail_cnt, pass_cnt);
         end
     end
 

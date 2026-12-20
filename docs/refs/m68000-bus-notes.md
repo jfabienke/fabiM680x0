@@ -1,6 +1,6 @@
 # 68000 bus notes for the bridge
 
-Condensed from MC68000UM for the cycles [`../docs/04-bus-bridge.md`](../docs/04-bus-bridge.md) requires. The manual is the authority for timing numbers. This note is the checklist of which cycles exist.
+Condensed from MC68000UM for the cycles [`04-bus-bridge.md`](../04-bus-bridge.md) requires. The manual is the authority for timing numbers. This note is the checklist of which cycles exist.
 
 ## Pinout facts used by the design
 

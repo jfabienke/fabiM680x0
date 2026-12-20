@@ -1,6 +1,6 @@
 # Base64 bus bridge comparison (`TG68k` vs `fx68k` 6× vs `fabim68k`)
 
-Technical comparison of the two 68000-socket bridge implementations in [jbilander/base64_gateware](https://github.com/jbilander/base64_gateware) against the `fabim68k` 68EC030 bridge ([`../rtl/amiga_addr_decode.sv`](../rtl/amiga_addr_decode.sv) and [`../rtl/m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv)).
+Technical comparison of the two 68000-socket bridge implementations in [jbilander/base64_gateware](https://github.com/jbilander/base64_gateware) against the `fabim68k` 68EC030 bridge ([`../../rtl/memory/amiga_addr_decode.v`](../../rtl/memory/amiga_addr_decode.v) and [`../../platforms/base64/m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v)).
 
 Upstream sources inspected (not vendored; see [sources.md](sources.md)):
 - **Upstream #1 (`TG68k` tree):** `rtl/m68k_bridge.sv`, `rtl/hostclocks.sv`, `rtl/base64_m68k_pkg.sv` (Alastair M. Robinson).
@@ -41,30 +41,30 @@ In `fabim68k`:
 2. A single 32-bit CPU request to motherboard space decomposes into **1, 2, or 3** 16-bit 68000 socket cycles depending on size (`SZ_BYTE`, `SZ_WORD`, `SZ_LONG`) and byte alignment (`addr[0]`).
 3. While the 68000 socket is granted to an external DMA master (`/BR` + `/BGACK`), the 68EC030 continues executing out of its caches and local SDRAM (`$200000`–`$9FFFFF` and `$08000000`–`$08FFFFFF`).
 
-Consequently, [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv) owns the full `B_S0..B_S7` state machine, beat decomposition, and local-vs-socket routing while incorporating the empirical hardware fixes from `base64_top.sv`.
+Consequently, [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v) owns the full `B_S0..B_S7` state machine, beat decomposition, and local-vs-socket routing while incorporating the empirical hardware fixes from `base64_top.sv`.
 
 ---
 
 ## 3. Empirical hardware lessons adopted from `base64_top.sv`
 
-Five hardware behaviors discovered during real-board bring-up on A500 Rev 6A and A500+/A500++ remake motherboards in `rtl/base64_fx68k/base64_top.sv` are incorporated into [`rtl/m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv):
+Five hardware behaviors discovered during real-board bring-up on A500 Rev 6A and A500+/A500++ remake motherboards in `rtl/base64_fx68k/base64_top.sv` are incorporated into [`platforms/base64/m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v):
 
 1. **`negedge clk_12x_revc` first-stage capture of `clk_7m_revc` (`clk_7m_neg`)**
    - *Hardware cause:* On Base64 Rev C, the ICS570B zero-delay multiplier aligns its rising `12×` edge to the rising edge of the motherboard `7 MHz` clock (`C7`). Sampling `clk_7m_revc` directly on `posedge clk_12x_revc` risks sampling inside the 7 MHz transition window.
-   - *Fix in [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv):* `clk_7m_revc` is captured first on `negedge clk_12x_revc` (`5.86 ns` away from the rising edge), then synchronized through two `posedge clk_12x_revc` flip-flops (`clk_7m_m -> clk_7m_s`).
+   - *Fix in [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v):* `clk_7m_revc` is captured first on `negedge clk_12x_revc` (`5.86 ns` away from the rising edge), then synchronized through two `posedge clk_12x_revc` flip-flops (`clk_7m_m -> clk_7m_s`).
 
 2. **Glitch-tolerant Modulo-12 phase alignment (`SLIP_TOL = 3`)**
    - *Hardware cause:* Single-cycle ringing or jitter on the motherboard 7 MHz line would cause an unconditional phase reset to snap `phase` mid-transfer (`S2`/`S4`), corrupting active socket strobes.
-   - *Fix in [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv):* During `RST_HOLD` (while the ICS570B PLL stabilizes), `phase` locks immediately to every `clk_7m_rise_s`. Once in `RST_RUN` (`phase_aligned = 1`), the bridge requires `SLIP_TOL = 3` consecutive off-grid 7 MHz rising edges before snapping `phase` and incrementing `phase_slip_cnt`.
+   - *Fix in [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v):* During `RST_HOLD` (while the ICS570B PLL stabilizes), `phase` locks immediately to every `clk_7m_rise_s`. Once in `RST_RUN` (`phase_aligned = 1`), the bridge requires `SLIP_TOL = 3` consecutive off-grid 7 MHz rising edges before snapping `phase` and incrementing `phase_slip_cnt`.
 
 3. **Post-`E`-falling-edge hold (`B_VPA_HOLD`) for 8520 CIA writes**
    - *Hardware cause:* On Amiga motherboards (especially remake A500+/A500++ boards), Gary generates the 8520 CIA chip-select (`/CS`) by gating address decode with `/VMA`. When the bridge dropped `/VMA`, `/AS`, and write data on the same master clock tick that `E` fell (`e_cnt == 9`), `/CS` deasserted before the 8520's internal `E`-falling-edge write latch closed, causing lost CIA timer writes and failed AmigaTestKit CIA Timer IRQ tests.
-   - *Fix in [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv):* At the `E` falling edge (`(e_cnt == 9) && end_odd_half`), the bridge latches CIA read data and transitions from `B_VPA_ACTIVE` into `B_VPA_HOLD`, keeping `/VMA = 0`, `/AS = 0`, `/UDS`/`/LDS`, `R/W`, and `D[15:0]` driven across `B_VPA_HOLD` before negating strobes in `B_S6`.
+   - *Fix in [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v):* At the `E` falling edge (`(e_cnt == 9) && end_odd_half`), the bridge latches CIA read data and transitions from `B_VPA_ACTIVE` into `B_VPA_HOLD`, keeping `/VMA = 0`, `/AS = 0`, `/UDS`/`/LDS`, `R/W`, and `D[15:0]` driven across `B_VPA_HOLD` before negating strobes in `B_S6`.
 
 4. **`DTACK_LAT = 4` sampling offset in `B_S5`**
    - *Hardware cause:* Launching `/AS` through the `SN74CBTD3861` FET switches (~`35 ns` turn-on/propagation) and synchronizing `/DTACK` through two `clk_12x_revc` flip-flops (~`23 ns`) shifts the internal `dtack_n_s` assertion past the `S4 -> S5` falling 7 MHz edge (`phase == 5`). Sampling strictly at `phase == 5` misses zero-wait-state motherboard `/DTACK` assertions and forces an unnecessary 2-clock (`280 ns`) wait state on every cycle.
-   - *Fix in [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv):* `sample_dtack_tick` is placed at `phase == 5 + DTACK_LAT` (`phase == 9` inside `B_S5`, ~`47 ns` after the `S4 -> S5` falling edge), while read data is still latched at the end of `B_S6` (`S6 -> S7` falling edge) after data has settled.
+   - *Fix in [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v):* `sample_dtack_tick` is placed at `phase == 5 + DTACK_LAT` (`phase == 9` inside `B_S5`, ~`47 ns` after the `S4 -> S5` falling edge), while read data is still latched at the end of `B_S6` (`S6 -> S7` falling edge) after data has settled.
 
 5. **`SN74CBTD3861` data switch isolation during local cycles & passive-mode check**
    - *Hardware cause:* Leaving `d_lo_oe` and `d_hi_oe` closed (`1'b0`) during local SDRAM/ROM cycles couples motherboard data-bus capacitance and noise onto the shared FPGA data pins, and closing the switches during the post-reset passive-mode window when `/BR` is already asserted contends with an external expansion master.
-   - *Fix in [`m68k_bus_bridge.sv`](../rtl/m68k_bus_bridge.sv):* `cbt_bus_en` stays deasserted while `!passive_check_done && !br_n_s`, and `d_lo_oe`/`d_hi_oe` open (`1'b1`) whenever `local_cycle_active` is true.
+   - *Fix in [`m68k_bus_bridge.v`](../../platforms/base64/m68k_bus_bridge.v):* `cbt_bus_en` stays deasserted while `!passive_check_done && !br_n_s`, and `d_lo_oe`/`d_hi_oe` open (`1'b1`) whenever `local_cycle_active` is true.

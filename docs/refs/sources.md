@@ -64,4 +64,4 @@ Register-to-register fMAX tables in the family datasheet are often −8 only. Th
 
 ## Not sources
 
-The rejected full-SoC draft is not a source. Its claims are recorded in [`../docs/08-rejected-claims.md`](../docs/08-rejected-claims.md) so they are not reused. Module names from that draft are not files in this workspace.
+The rejected full-SoC draft is not a source. Its claims are recorded in [`08-rejected-claims.md`](../08-rejected-claims.md) so they are not reused. Module names from that draft are not files in this workspace.

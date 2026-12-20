@@ -1156,9 +1156,8 @@ module tb_step5_cache;
 
     initial begin
         #35_000_000;
-        $display("FATAL: Step 5 cache watchdog timeout! (pc=$%08x, state=%0d, c_state=%0d, stage=$%04x)",
+        $fatal(1, "FATAL: Step 5 cache watchdog timeout! (pc=$%08x, state=%0d, c_state=%0d, stage=$%04x)",
                  u_dut.u_cpu.pc, u_dut.u_cpu.state, u_dut.u_cache.c_state, chip16(16'h05F0));
-        $finish(1);
     end
 
     initial begin
@@ -1260,8 +1259,7 @@ module tb_step5_cache;
             $display("PASS: tb_step5_cache (%0d checks passed)", pass_cnt);
             $finish(0);
         end else begin
-            $display("FAIL: tb_step5_cache (%0d failed, %0d passed)", fail_cnt, pass_cnt);
-            $finish(1);
+            $fatal(1, "FAIL: tb_step5_cache (%0d failed, %0d passed)", fail_cnt, pass_cnt);
         end
     end
 

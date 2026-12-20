@@ -1170,9 +1170,8 @@ module tb_step4_boot;
     initial begin
         // Watchdog timeout (~25 ms sim time)
         #25_000_000;
-        $display("FATAL: Step 4 boot watchdog timeout! (cpu_pc=$%08x, state=%0d, boot_stage=$%08x)",
+        $fatal(1, "FATAL: Step 4 boot watchdog timeout! (cpu_pc=$%08x, state=%0d, boot_stage=$%08x)",
                  u_dut.u_cpu.pc, u_dut.u_cpu.state, chip32(16'h0500));
-        $finish(1);
     end
 
     initial begin
@@ -1344,8 +1343,7 @@ module tb_step4_boot;
             $display("PASS: tb_step4_boot (%0d checks passed)", pass_cnt);
             $finish(0);
         end else begin
-            $display("FAIL: tb_step4_boot (%0d failed, %0d passed)", fail_cnt, pass_cnt);
-            $finish(1);
+            $fatal(1, "FAIL: tb_step4_boot (%0d failed, %0d passed)", fail_cnt, pass_cnt);
         end
     end
 

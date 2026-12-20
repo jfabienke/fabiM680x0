@@ -2,7 +2,7 @@
 
 Extracted from `jbilander/base64_gateware` (`fpga/base64_icesugarpro.lpf` and `fx68k/constraints/base64.lpf`) and verified ball-by-ball against `Base64_revC_schematic.pdf` / `KiCad/Base64.kicad_pcb` (`jbilander/Base64`) and `iCESugar-Pro-v1.3.pdf` (`wuxx/icesugar-pro`). Comments naming U2–U8 match the seven `SN74CBTD3861` packages. Ball names are ECP5 caBGA256.
 
-Two discrepancies in the earlier TG68k `fpga/base64_icesugarpro.lpf` were caught by the schematic/PCB diff and corrected in [`../fpga/base64_revc.lpf`](../fpga/base64_revc.lpf):
+Two discrepancies in the earlier TG68k `fpga/base64_icesugarpro.lpf` were caught by the schematic/PCB diff and corrected in [`../../constraints/base64_revc.lpf`](../../constraints/base64_revc.lpf):
 1. **`a_md_oe` (U7 `/OE`, `A[17:8]`):** Carrier net `PR47D` routes to SODIMM pin 44, which on `iCESugar-Pro v1.3` connects to ECP5 ball **`P12`** (`fx68k/constraints/base64.lpf`: `cbt_oe_a8_17_n` on `P12`). Ball `M11` (`PR47A`, listed in the older TG68k LPF) is not wired to the SODIMM connector.
 2. **Module RGB LED (`D3`, balls `B11`/`A11`/`A12`):** Common-cathode (`R-`/`G-`/`B-` through `R10`/`R11`/`R12` to `GND`), so the LED pads are **active-high** (`1` = lit, `0` = dark).
 

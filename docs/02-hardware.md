@@ -1,6 +1,6 @@
 # Hardware: Base64 Rev C and iCESugar-pro
 
-Facts in this document come from the Base64 Rev C README and schematic, the iCESugar-pro documentation, and `fpga/base64_icesugarpro.lpf` in `jbilander/base64_gateware`. The pin extract is [`../refs/base64-revc-pins.md`](../refs/base64-revc-pins.md). Where this document and the schematic disagree, the schematic wins.
+Facts in this document come from the Base64 Rev C README and schematic, the iCESugar-pro documentation, and `fpga/base64_icesugarpro.lpf` in `jbilander/base64_gateware`. The pin extract is [`refs/base64-revc-pins.md`](refs/base64-revc-pins.md). Where this document and the schematic disagree, the schematic wins.
 
 ## Carrier
 

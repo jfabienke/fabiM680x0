@@ -1,6 +1,6 @@
 # Reference material
 
-Extracts and pointers used by [`../docs/`](../docs/00-index.md). An extract is a working copy of facts checked while the design was written. The upstream file remains the authority. Licenses are noted per file. Do not treat an extract as a redistribution of the upstream repository.
+Extracts and pointers used by [`docs/`](../00-index.md). An extract is a working copy of facts checked while the design was written. The upstream file remains the authority. Licenses are noted per file. Do not treat an extract as a redistribution of the upstream repository.
 
 | File | What it is |
 | --- | --- |

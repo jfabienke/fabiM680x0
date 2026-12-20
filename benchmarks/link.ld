@@ -25,4 +25,10 @@ SECTIONS {
         . = ALIGN(4);
         __bss_end = .;
     } > FASTRAM
+
+    /DISCARD/ : {
+        *(.comment)
+        *(.note*)
+        *(.eh_frame*)
+    }
 }

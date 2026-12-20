@@ -1,6 +1,6 @@
 # LFE5U-25F resource notes
 
-Working notes for [`../docs/06-fpga-budget.md`](../docs/06-fpga-budget.md). Confirm against FPGA-DS-02012 and the Trellis chipdb before a floorplan constraint is written. Datasheet revisions have moved the DSP fMAX table once already (the 2017 update).
+Working notes for [`06-fpga-budget.md`](../06-fpga-budget.md). Confirm against FPGA-DS-02012 and the Trellis chipdb before a floorplan constraint is written. Datasheet revisions have moved the DSP fMAX table once already (the 2017 update).
 
 ## Device
 
@@ -65,7 +65,7 @@ From FPGA-TN-02200, family-wide, not speed-grade dependent:
 
 Socket 7.09 MHz is below fIN minimum. It is not a PLL reference. The ICS570 12× output on L1 (about 85–86 MHz) is a legal reference. Divide it if the phase detector would otherwise sit under 10 MHz. With `CLKI_DIV` = 2, 85 MHz / 2 = 42.5 MHz, which is inside the fPFD window.
 
-A 20× or 30× VCO built by multiplying L1 further is arithmetic on top of the ICS570. It is legal only if every intermediate frequency is inside these limits and a timing report exists for the fabric. See the deferred table in [`../docs/01-design.md`](../docs/01-design.md).
+A 20× or 30× VCO built by multiplying L1 further is arithmetic on top of the ICS570. It is legal only if every intermediate frequency is inside these limits and a timing report exists for the fabric. See the deferred table in [`01-design.md`](../01-design.md).
 
 ## DSP and carry
 

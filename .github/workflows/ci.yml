@@ -1,0 +1,258 @@
+name: fabiM680x0 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OSS_CAD_SUITE_TAG: "2026-12-20"
+  OSS_CAD_SUITE_ARCHIVE: "oss-cad-suite-linux-x64-20261220.tgz"
+  OSS_CAD_SUITE_URL: "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-20/oss-cad-suite-linux-x64-20261220.tgz"
+  OSS_CAD_SUITE_SHA256: "0a72cf8a947889e1852a773f7ae357d2b493005781ddbae2eeda23849d35eb1c"
+
+jobs:
+  lint-and-sim:
+    name: Docs, LPF, Fail-Closed Tests, 9 RTL Sims & Host Benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify pinned toolchain metadata matches toolchains/versions.env
+        run: |
+          source toolchains/versions.env
+          test "$OSS_CAD_SUITE_TAG" = "2026-12-20"
+          test "$OSS_CAD_SUITE_LINUX_X64_SHA256" = "$OSS_CAD_SUITE_SHA256"
+
+      - name: Restore cached OSS CAD Suite (${{ env.OSS_CAD_SUITE_TAG }})
+        id: cache-oss-cad
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oss-cad-suite
+          key: oss-cad-suite-linux-x64-${{ env.OSS_CAD_SUITE_TAG }}-${{ env.OSS_CAD_SUITE_SHA256 }}
+
+      - name: Download & SHA-256 verify OSS CAD Suite
+        if: steps.cache-oss-cad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "$OSS_CAD_SUITE_URL" -o "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+          echo "$OSS_CAD_SUITE_SHA256  ${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" | sha256sum -c -
+          tar -xzf "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" -C "${{ runner.temp }}"
+          rm -f "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+
+      - name: Add pinned OSS CAD Suite to PATH and log versions
+        run: |
+          echo "${{ runner.temp }}/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "${{ runner.temp }}/oss-cad-suite/py3bin" >> "$GITHUB_PATH"
+          export PATH="${{ runner.temp }}/oss-cad-suite/bin:${{ runner.temp }}/oss-cad-suite/py3bin:$PATH"
+          {
+            echo "### Pinned Toolchain Versions (\`${OSS_CAD_SUITE_TAG}\`)"
+            echo '```text'
+            iverilog -V | head -n 1
+            yosys -V
+            nextpnr-ecp5 --version 2>&1 | head -n 1
+            ecppack --version 2>&1 | head -n 1
+            python3 --version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check Markdown links and stale pre-RTL claims
+        run: make docs
+
+      - name: Run fail-closed build-gate unit tests
+        run: make test-gates
+
+      - name: Run full 115-ball LPF check + 9 RTL simulation suites
+        run: make sim
+
+      - name: Verify 5 host reference benchmark digests against benchmarks/golden.json
+        run: make bench-host
+
+  benchmarks-and-torture:
+    name: Bare-Metal 68030 Cross-Compile & ISA/Cache/SMC RTL Torture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned m68k cross-compiler (gcc-14-m68k-linux-gnu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-14-m68k-linux-gnu binutils-m68k-linux-gnu
+
+      - name: Restore cached OSS CAD Suite (${{ env.OSS_CAD_SUITE_TAG }})
+        id: cache-oss-cad
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oss-cad-suite
+          key: oss-cad-suite-linux-x64-${{ env.OSS_CAD_SUITE_TAG }}-${{ env.OSS_CAD_SUITE_SHA256 }}
+
+      - name: Download & SHA-256 verify OSS CAD Suite
+        if: steps.cache-oss-cad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "$OSS_CAD_SUITE_URL" -o "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+          echo "$OSS_CAD_SUITE_SHA256  ${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" | sha256sum -c -
+          tar -xzf "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" -C "${{ runner.temp }}"
+          rm -f "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "${{ runner.temp }}/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "${{ runner.temp }}/oss-cad-suite/py3bin" >> "$GITHUB_PATH"
+
+      - name: Cross-compile all 7 bare-metal 68030 payloads
+        run: |
+          make bench-m68k \
+            M68K_PREFIX=m68k-linux-gnu- \
+            M68K_GCC=m68k-linux-gnu-gcc-14
+          sha256sum benchmarks/build/*.bin | tee benchmarks/build/SHA256SUMS
+
+      - name: Execute compiled isa_cache_torture.bin on U50C RTL wrapper
+        run: |
+          set -euo pipefail
+          make -C sim build/tb_u50c_boot.vvp
+          python3 sim/run_sim.py \
+            --suite tb_u50c_boot \
+            --expect-banner "" \
+            --timeout 480 \
+            sim/build/tb_u50c_boot.vvp \
+            +BIN=benchmarks/build/isa_cache_torture.bin \
+            +EXPECT_DIGEST=68030a11 \
+            | tee benchmarks/build/isa_torture_sim.log
+          grep -q "verdict=0xaa" benchmarks/build/isa_torture_sim.log
+          grep -q "digest=0x68030a11" benchmarks/build/isa_torture_sim.log
+          grep -q "smc=8" benchmarks/build/isa_torture_sim.log
+          grep -q "PASS: tb_u50c_boot host binary benchmarks/build/isa_cache_torture.bin" benchmarks/build/isa_torture_sim.log
+
+      - name: Upload benchmark build manifest & torture simulation log
+        uses: actions/upload-artifact@v4
+        with:
+          name: fabim680x0-benchmarks-m68k
+          path: |
+            benchmarks/build/SHA256SUMS
+            benchmarks/build/isa_torture_sim.log
+            benchmarks/build/*.bin
+
+  ecp5-pnr-and-bitstream:
+    name: Independent ECP5-25F Synthesis, nextpnr-ecp5 Routing & Bitstream
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore cached OSS CAD Suite (${{ env.OSS_CAD_SUITE_TAG }})
+        id: cache-oss-cad
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oss-cad-suite
+          key: oss-cad-suite-linux-x64-${{ env.OSS_CAD_SUITE_TAG }}-${{ env.OSS_CAD_SUITE_SHA256 }}
+
+      - name: Download & SHA-256 verify OSS CAD Suite
+        if: steps.cache-oss-cad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "$OSS_CAD_SUITE_URL" -o "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+          echo "$OSS_CAD_SUITE_SHA256  ${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" | sha256sum -c -
+          tar -xzf "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" -C "${{ runner.temp }}"
+          rm -f "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "${{ runner.temp }}/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "${{ runner.temp }}/oss-cad-suite/py3bin" >> "$GITHUB_PATH"
+
+      - name: Run fail-closed Base64 Rev C ECP5-25F build (Yosys -> nextpnr-ecp5 -> ecppack)
+        run: SEED=5 bash toolchains/yosys-nextpnr/build_base64.sh
+
+      - name: Publish ECP5 build report summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          r = json.loads(Path("build/ecp5/build_report.json").read_text())
+          u = r["nextpnr"]["utilization"]
+          c = r["nextpnr"]["clocks"]
+          print("### Base64 Rev C (`LFE5U-25F-6BG256C`) Independent Build Report")
+          print(f"- **Routing clean (`router2`):** `{r['nextpnr']['route_clean']}` ({r['nextpnr']['router2_iterations']} iterations, `0` conflicts)")
+          print(f"- **Utilization:** COMB `{u['TRELLIS_COMB']['used']:,}/{u['TRELLIS_COMB']['available']:,}` ({u['TRELLIS_COMB']['pct']}%), FF `{u['TRELLIS_FF']['used']:,}`, EBR `{u['DP16KD']['used']}/56`, DSP `{u['MULT18X18D']['used']}/28`, IO `{u['TRELLIS_IO']['used']}`")
+          print(f"- **Clocks:** `bus_clk` = `{c['bus_clk']['fmax_mhz']:.2f} MHz` ({c['bus_clk']['status']}), `core_clk` = `{c['core_clk']['fmax_mhz']:.2f} MHz` ({c['core_clk']['status']} vs 42.95 MHz Rev C target)")
+          print(f"- **Bitstream:** `{r['bitstream']['path']}` (`{r['bitstream']['bytes']:,} B`, SHA-256 `{r['bitstream']['sha256']}`)")
+          print(f"- **Floorplan:** `{r['floorplan']['active_tiles']}` active tiles (`ecp5_floorplan.html` uploaded as CI artifact)")
+          PY
+
+      - name: Upload ECP5 reports, floorplan HTML & bitstream artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fabim680x0-ecp5-base64-revc
+          path: |
+            build/ecp5/build_report.json
+            build/ecp5/ecp5_floorplan.html
+            build/ecp5/nextpnr.log
+            build/ecp5/nextpnr_report.json
+            build/ecp5/yosys.log
+            build/ecp5/fabim68k_top.bit
+
+  u50c-synth:
+    name: UltraScale+ (Alveo U50C) Dual-Target Synthesis Verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore cached OSS CAD Suite (${{ env.OSS_CAD_SUITE_TAG }})
+        id: cache-oss-cad
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oss-cad-suite
+          key: oss-cad-suite-linux-x64-${{ env.OSS_CAD_SUITE_TAG }}-${{ env.OSS_CAD_SUITE_SHA256 }}
+
+      - name: Download & SHA-256 verify OSS CAD Suite
+        if: steps.cache-oss-cad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "$OSS_CAD_SUITE_URL" -o "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+          echo "$OSS_CAD_SUITE_SHA256  ${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" | sha256sum -c -
+          tar -xzf "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE" -C "${{ runner.temp }}"
+          rm -f "${{ runner.temp }}/$OSS_CAD_SUITE_ARCHIVE"
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "${{ runner.temp }}/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "${{ runner.temp }}/oss-cad-suite/py3bin" >> "$GITHUB_PATH"
+
+      - name: Synthesize mxrt_personality for UltraScale+ and verify exact macro counts
+        run: |
+          mkdir -p build/u50c
+          yosys -l build/u50c/yosys.log -s toolchains/fabifpga/synth_u50c.ys
+          python3 toolchains/fabifpga/check_u50c_synth.py \
+            --log build/u50c/yosys.log \
+            --json-netlist build/u50c/mxrt_personality.json \
+            --out-report build/u50c/synth_report.json
+
+      - name: Publish U50C synthesis summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          r = json.loads(Path("build/u50c/synth_report.json").read_text())
+          s = r["summary"]
+          print("### Alveo U50C (`mxrt_personality`, `xcup`) Synthesis Report")
+          print(f"- **Cells:** LUTs `{s['luts']:,}`, FFs `{s['ffs']:,}`, CARRY4 `{s['carry4']}`, RAMB18E2 `{s['ramb18']}`, RAMB36E2 `{s['ramb36']}`, URAM288 `{s['uram288']}`, DSP48E2 `{s['dsp48e2']}`, LUTRAM `{s['lutrams']}`")
+          print(f"- **Netlist JSON:** `{r['netlist_json']['bytes']:,} B` (SHA-256 `{r['netlist_json']['sha256']}`)")
+          PY
+
+      - name: Upload U50C synthesis report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fabim680x0-u50c-synth
+          path: |
+            build/u50c/synth_report.json
+            build/u50c/yosys.log

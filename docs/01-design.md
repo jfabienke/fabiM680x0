@@ -1,6 +1,6 @@
 # Design specification: fabim68k on Base64 Rev C
 
-Status: specification. No RTL in this workspace implements it yet.
+Status: Base64 Rev C architectural specification (implemented by the canonical `reply-tag` RTL in [`rtl/`](../rtl/cpu/cpu68ec030.v) and [`platforms/base64/`](../platforms/base64/fabim68k_top.v); see [architecture-and-status.md](architecture-and-status.md) for measured silicon and ECP5 numbers; physical Amiga 500 hardware bring-up remains pending).
 
 The target is a 68EC030-class CPU on the existing Base64 Rev C carrier, talking to an Amiga 68000 socket through the carrier's FET switches, with Fast RAM in the windows the shipping gateware already advertises. The first bitstream that matters is one that cold-boots Kickstart the way `jbilander/base64_gateware` already does. A pipelined core, an FPU, and a display path are later projects on the same die, and the die cannot host all of them at once.
 
@@ -18,7 +18,7 @@ The target is a 68EC030-class CPU on the existing Base64 Rev C carrier, talking 
 | Level translation | U2–U8, seven `SN74CBTD3861`. Already on the board |
 | Local 3.3 V | U10 TLV75533, from the socket 5 V rail |
 
-Pin sites for the socket, the clocks, and the SDRAM are extracted in [`../refs/base64-revc-pins.md`](../refs/base64-revc-pins.md) from the shipping `base64_icesugarpro.lpf`. That file is the pin list. This document does not invent a second one.
+Pin sites for the socket, the clocks, and the SDRAM are extracted in [`refs/base64-revc-pins.md`](refs/base64-revc-pins.md) from the shipping `base64_icesugarpro.lpf`. That file is the pin list. This document does not invent a second one.
 
 Programming the module while it is seated in a powered Amiga ties USB 5 V to the Amiga 5 V rail. The upstream gateware README forbids that. Program with the module out of the socket, or use a data-only USB cable. See [02-hardware.md](02-hardware.md).
 
@@ -157,4 +157,4 @@ The fx68k repository's build checks are the right shape for a Diamond flow and a
 | Die resources and counting rules | [06-fpga-budget.md](06-fpga-budget.md) |
 | Order of work | [07-bring-up.md](07-bring-up.md) |
 | Retired claims | [08-rejected-claims.md](08-rejected-claims.md) |
-| Pin extract and bibliography | [`../refs/`](../refs/README.md) |
+| Pin extract and bibliography | [`refs/`](refs/README.md) |
