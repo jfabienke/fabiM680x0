@@ -15,15 +15,18 @@ From the repository root:
 
 ```sh
 # Full fail-closed build: LPF -> Yosys -> nextpnr-ecp5 (router2) -> ecppack -> report + HTML floorplan
-# Exits non-zero if any required tool or output artifact is missing or any gate fails.
+# Check build integrity, resource limits and CI timing floors.
 bash toolchains/yosys-nextpnr/build_base64.sh
+
+# Also require the full Rev C clock targets. Expect this to fail on the preview.
+bash toolchains/yosys-nextpnr/build_base64.sh --require-hw-qualified
 
 # Explicit synthesis-only mode (when nextpnr-ecp5/ecppack are intentionally omitted):
 bash toolchains/yosys-nextpnr/build_base64.sh --synth-only
 ```
 
 Generated artifacts under `build/ecp5/`:
-- `fabim68k_top.json` — Yosys ECP5-25F gate-level netlist (`ecp5_cuts.abc`, ABC9 equivalence checked)
+- `fabim68k_top.json` — Yosys ECP5-25F gate-level netlist (inline ABC9 cuts, equivalence checked)
 - `fabim68k_top.config` — Project Trellis text configuration
 - `fabim68k_top.bit` — Compressed ECP5-25F bitstream (`ecppack --compress`, LFE5U-25F sync + IDCODE verified locally; **not published in CI while `hardware_qualified == false`**)
 - `build_report.json` — Machine-readable report separating **`build_passed`**, **`resource_budget_passed`** (`<= 18,950` COMB, `<= 6,000` FF, `<= 32` EBR, `<= 5` DSP), **`ci_timing_floor_passed`**, and **`hardware_qualified`** (`bus_clk >= 85.90 MHz` and `core_clk >= 42.95 MHz`)
@@ -33,9 +36,11 @@ Generated artifacts under `build/ecp5/`:
 
 | Resource | Used (`reply-tag`) | Project Budget | LFE5U-25F Capacity | Utilization |
 |---|---:|---:|---:|---:|
-| LUT4 / COMB | `~18,617` | `<= 18,950` | `24,288` | `~76.7%` |
+| LUT4 / COMB | `18,635` (Linux CI) | `<= 18,950` | `24,288` | `~76.7%` |
 | Flip-Flops | `4,334` | `<= 6,000` | `24,288` | `17.8%` |
 | EBR (`DP16KD`) | `31` | `<= 32` | `56` | `55.4%` |
 | DSP (`MULT18X18D`) | `5` | `<= 5` | `28` | `17.9%` |
 
-> **Timing & Hardware Note:** The Base64 Rev C board targets `85.90 MHz` `bus_clk` / `42.95 MHz` `core_clk`. Current `reply-tag` timing closes cleanly at `~29.6 – 30.5 MHz` CPU (`93+ MHz` bus); closing full `42.95 MHz` Rev C timing and physical Amiga 500 hardware compatibility testing remain pending (see [`../../docs/architecture-and-status.md`](../../docs/architecture-and-status.md)).
+The [v0.1.0 Linux CI run](https://github.com/jfabienke/fabiM680x0/actions/runs/50690495028) with seed 5 produced 97.72 MHz bus and 31.62 MHz CPU using the pinned suite. The preview requires at least 85.90 MHz bus and 28 MHz CPU in CI. The Rev C timing check requires all reported clocks to pass, including the 42.95 MHz CPU clock. The report field `hardware_qualified` records this timing check only. Physical Amiga validation remains pending.
+
+The [historical paired estimate](../../docs/architecture-and-status.md) combines fabiFPGA and nextpnr results on an earlier mapping. Compare the individual nextpnr clocks from this build separately.

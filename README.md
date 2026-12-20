@@ -1,9 +1,12 @@
 # fabiM680x0
 
-An open-source, performance-oriented **Motorola 68EC030-class softcore processor** (`fabim68k`) with tightly coupled **8 KB instruction + 8 KB data caches**, hardware self-modifying-code snooping, and full platform wrappers for the **Amiga 500 Base64 Rev C** (Lattice ECP5-25F) and **Alveo U50C** (UltraScale+).
+**Developer preview · v0.1.0**
 
-> **Live Silicon Proof (`reply-tag`):** Verified **`3 × 7/7` bare-metal workloads PASS at `195.0 MHz`** on Alveo U50C (`108.91 DMIPS`, `0.5585 DMIPS/MHz`, `1,598 CoreMark it/s`, `5.94 fps` raytracer).
-> **Base64 Rev C (ECP5-25F):** `18,335 – 18,677` LUT4 (`76.9%`), `4,334` FF (`17.8%`), `31` EBR (`55.4%`), `5` DSP (`17.9%`), `29.581 MHz` paired STA (`0` routing overuse). **Physical Amiga 500 hardware bring-up and full `42.95 MHz` Rev C timing closure remain pending.**
+fabiM680x0 is a 68EC030-class integer softcore with 8 KB instruction and data caches, hardware snooping for self-modifying code, and platform wrappers for the Amiga 500 Base64 Rev C and Alveo U50C. It implements a [subset of the instruction set](docs/architecture-and-status.md) without an MMU or FPU.
+
+**Start with simulation.** This release provides source and testbenches for developers. The Base64 design still needs timing closure at 42.95 MHz CPU and 85.90 MHz bus, followed by testing on a physical Amiga 500. No FPGA programming image is included in the release.
+
+The U50C `reply-tag` reference passed all seven bare-metal workloads in three consecutive runs at 195 MHz. It achieved 108.91 DMIPS and 1,598 iterations/s on the [project’s CoreMark-class workload](benchmarks/README.md). These measurements use local UltraRAM. The Base64 wrapper uses SDRAM and has separate [timing and resource results](toolchains/yosys-nextpnr/README.md).
 
 ## Repository Layout
 
@@ -27,7 +30,9 @@ fabiM680x0/
 └── docs/                 # Hardware design corpus, pin references, verification & performance status
 ```
 
-## Quick Start (No Proprietary Tools Required)
+## Quick Start
+
+Run `make check` with GNU Make, Python 3.10+, Icarus Verilog and a host C compiler. It requires no FPGA board or device database. The synthesis and routing targets require [additional tools](toolchains/yosys-nextpnr/README.md).
 
 ```sh
 # 1. Run full local verification: docs link check + build-gate unit tests + 9 RTL sims + host digests
@@ -36,23 +41,26 @@ make check
 # 2. Synthesize & validate the full Base64 Rev C ECP5-25F top-level with Yosys
 make synth-ecp5
 
-# 3. Full fail-closed ECP5 P&R + bitstream + HTML floorplan (requires nextpnr-ecp5 & ecppack)
+# 3. Generate an experimental ECP5 build and HTML floorplan locally
 make build-ecp5
 
 # 4. Synthesize & verify UltraScale+ (Alveo U50C) macro counts
 make synth-u50c
 
-# 5. Cross-compile all 7 bare-metal 68030 payloads (requires m68k-elf-gcc or gcc-m68k-linux-gnu)
+# 5. Cross-compile all seven payloads with m68k-elf-gcc and binutils
 make bench-m68k
+
+# Alternatively, use the Ubuntu 24.04 cross-toolchain from CI
+make bench-m68k M68K_PREFIX=m68k-linux-gnu- M68K_GCC=m68k-linux-gnu-gcc-14
 ```
 
-Automated Linux CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all five stages on pinned OSS CAD Suite (`2026-12-20`, SHA-256 verified) and publishes ECP5 routing/bitstream/floorplan and U50C synthesis artifacts on every push and pull request.
+[Linux CI](.github/workflows/ci.yml) runs simulations, builds the workloads, runs the ISA torture binary in RTL, routes the ECP5 design and checks U50C synthesis. Download the ECP5 diagnostics artifact to inspect `build_report.json` and `ecp5_floorplan.html`. A successful CI run checks the resource budget and timing floors. The report lists the stricter board timing result separately.
 
 ## Provenance & Licensing
 
 Dual-licensed under **Apache-2.0** ([`LICENSE-APACHE`](LICENSE-APACHE)) or **MIT** ([`LICENSE-MIT`](LICENSE-MIT)) at your option. See [`NOTICE`](NOTICE).
 
-This repository contains **zero** external FPGA vendor/device databases, **zero** proprietary tool outputs, and **zero** copyrighted ROM images.
+The repository includes project-authored test ROMs. It excludes Kickstart, Workbench, external device databases and proprietary FPGA tool outputs.
 
 ## Further Reading
 

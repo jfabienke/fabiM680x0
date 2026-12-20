@@ -62,6 +62,16 @@ def make_sample_config() -> str:
 
 
 class TestBuildGates(unittest.TestCase):
+    def test_synthesis_cannot_claim_hardware_qualification(self):
+        for flags in (["--synth-only", "--require-hw-qualified"],
+                      ["--require-hw-qualified", "--synth-only"]):
+            result = subprocess.run(
+                ["bash", str(ROOT / "toolchains/yosys-nextpnr/build_base64.sh"), *flags],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("requires routing", result.stderr)
+
     def test_build_base64_fails_closed_when_nextpnr_missing(self):
         """Missing nextpnr-ecp5/ecppack MUST return non-zero (never silently succeed)."""
         env = dict(os.environ)

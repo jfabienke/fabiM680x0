@@ -2,7 +2,7 @@
 # Run from the repository root:
 #   yosys -s toolchains/yosys-nextpnr/synth_ecp5.ys
 #
-# Uses the verified ABC9 cuts recipe (`ecp5_cuts.abc`) with CPU control wire
+# Uses the verified ABC9 cuts recipe with CPU control wire
 # keep attributes cleared after technology mapping so ABC9 recovers the
 # <= 18,950 COMB / >= 85.90 MHz bus_clk project budget while checking
 # combinational equivalence (`ABC: Networks are equivalent.`).
@@ -31,7 +31,9 @@ select -assert-any fabim68k_top/w:u_cpu.* fabim68k_top/a:keep %i
 setattr -unset keep fabim68k_top/w:u_cpu.* fabim68k_top/a:keep %i
 select -assert-none fabim68k_top/w:u_cpu.* fabim68k_top/a:keep %i
 clean
-abc9 -maxlut 4 -script toolchains/yosys-nextpnr/ecp5_cuts.abc
+# Inline the recipe because ABC splits absolute script paths at spaces.
+# Yosys converts commas to spaces after removing the leading plus.
+abc9 -maxlut 4 -script +&scorr;,&sweep;,&dc2;,&dch,-f,-r;,&ps;,&if,-C,16,-F,4,-A,4,-W,600,-v;,&mfs
 clean
 synth_lattice -family ecp5 -nowidelut -top fabim68k_top -run map_cells: -json build/ecp5/fabim68k_top.json
 check -assert

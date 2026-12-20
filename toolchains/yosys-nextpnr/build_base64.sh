@@ -32,6 +32,11 @@ for arg in "$@"; do
     esac
 done
 
+if [[ "$SYNTH_ONLY" -eq 1 && "$REQUIRE_HW_QUAL" -eq 1 ]]; then
+    echo "ERROR: --require-hw-qualified requires routing and cannot be used with --synth-only." >&2
+    exit 2
+fi
+
 require_tool() {
     if ! command -v "$1" >/dev/null 2>&1; then
         echo "ERROR: required tool '$1' not found on PATH." >&2
@@ -96,9 +101,10 @@ if [[ ! -s "$OUT/fabim68k_top.bit" ]]; then
 fi
 
 echo "[5/5] Evaluating build, resource budget, and hardware qualification gates..."
-HW_ARGS=()
+# Bash 3.2 with nounset rejects expansion of an empty array.
+REPORT_ARGS=(--seed "$SEED")
 if [[ "$REQUIRE_HW_QUAL" -eq 1 ]]; then
-    HW_ARGS+=(--require-hw-qualified)
+    REPORT_ARGS+=(--require-hw-qualified)
 fi
 
 python3 toolchains/yosys-nextpnr/gen_ecp5_report.py \
@@ -109,7 +115,6 @@ python3 toolchains/yosys-nextpnr/gen_ecp5_report.py \
     --json-netlist "$OUT/fabim68k_top.json" \
     --out-report "$OUT/build_report.json" \
     --out-html "$OUT/ecp5_floorplan.html" \
-    --seed "$SEED" \
-    "${HW_ARGS[@]}"
+    "${REPORT_ARGS[@]}"
 
 echo "DONE: report=$OUT/build_report.json floorplan=$OUT/ecp5_floorplan.html"

@@ -15,7 +15,9 @@
 | **Amiga Fast RAM** | 8 MB Zorro II (`$00200000–$009FFFFF`) + 16 MB CPU Fast RAM (`$08000000–$08FFFFFF`) via 16-bit CL=3 SDRAM |
 | **Bus Concurrency** | Continues executing from caches and local Fast RAM while an external bus master holds `/BGACK` on the motherboard socket |
 
-## 2. Measured Performance & Resource Utilization
+## 2. Reference measurements
+
+These results predate the standalone extraction. The U50C figures describe the routed reference image. The Base64 pair used both routers. For the developer preview’s ABC9 mapping and independent nextpnr checks, see the [ECP5 build guide](../toolchains/yosys-nextpnr/README.md).
 
 | Platform / Target | Clock | Logic | Flip-Flops | Block RAM | DSP | Dhrystone | CoreMark | Status |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
