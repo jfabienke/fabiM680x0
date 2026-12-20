@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end Base64 Rev C (LFE5U-25F-6BG256C) build using independently available
-# open-source FPGA tools: Yosys + nextpnr-ecp5 + Project Trellis ecppack.
+# open-source FPGA tools: Yosys (ABC9 cuts) + nextpnr-ecp5 + Project Trellis ecppack.
 #
-# Fails closed if any required tool or output artifact is missing, or if routing,
-# resource, timing, or bitstream verification gates fail.
-# Pass `--synth-only` explicitly to run synthesis without P&R/bitstream packing.
+# Fails closed if any required tool or output artifact is missing, or if build,
+# resource-budget (<= 18,950 COMB, <= 6,000 FF, <= 32 EBR, <= 5 DSP), or CI
+# timing-floor gates fail. Separately records `hardware_qualified` in
+# `build_report.json` (pass `--require-hw-qualified` to enforce full 42.95 MHz
+# Rev C board timing). Pass `--synth-only` explicitly to run synthesis alone.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -12,12 +14,14 @@ OUT="${OUT_DIR:-$ROOT/build/ecp5}"
 SEED="${SEED:-5}"
 LPF="${LPF:-$ROOT/constraints/base64_revc_related.lpf}"
 SYNTH_ONLY=0
+REQUIRE_HW_QUAL=0
 
 for arg in "$@"; do
     case "$arg" in
         --synth-only) SYNTH_ONLY=1 ;;
+        --require-hw-qualified) REQUIRE_HW_QUAL=1 ;;
         -h|--help)
-            echo "Usage: $0 [--synth-only]"
+            echo "Usage: $0 [--synth-only] [--require-hw-qualified]"
             echo "Env: SEED=5 LPF=... OUT_DIR=..."
             exit 0
             ;;
@@ -48,10 +52,14 @@ cd "$ROOT"
 echo "[1/5] Verifying Base64 Rev C 115-ball LPF constraints..."
 python3 constraints/check_lpf.py
 
-echo "[2/5] Synthesizing fabim68k_top for ECP5-25F with Yosys..."
+echo "[2/5] Synthesizing fabim68k_top for ECP5-25F with Yosys (ABC9 cuts)..."
 yosys -q -l "$OUT/yosys.log" -s toolchains/yosys-nextpnr/synth_ecp5.ys
 if [[ ! -s "$ROOT/build/ecp5/fabim68k_top.json" ]]; then
     echo "ERROR: Yosys did not produce non-empty build/ecp5/fabim68k_top.json" >&2
+    exit 1
+fi
+if ! grep -q "ABC: Networks are equivalent." "$OUT/yosys.log"; then
+    echo "ERROR: Yosys ABC9 equivalence check missing from $OUT/yosys.log" >&2
     exit 1
 fi
 if [[ "$OUT" != "$ROOT/build/ecp5" ]]; then
@@ -87,14 +95,21 @@ if [[ ! -s "$OUT/fabim68k_top.bit" ]]; then
     exit 1
 fi
 
-echo "[5/5] Verifying routing, resource budget, bitstream, and generating floorplan report..."
+echo "[5/5] Evaluating build, resource budget, and hardware qualification gates..."
+HW_ARGS=()
+if [[ "$REQUIRE_HW_QUAL" -eq 1 ]]; then
+    HW_ARGS+=(--require-hw-qualified)
+fi
+
 python3 toolchains/yosys-nextpnr/gen_ecp5_report.py \
+    --yosys-log "$OUT/yosys.log" \
     --nextpnr-log "$OUT/nextpnr.log" \
     --config "$OUT/fabim68k_top.config" \
     --bitstream "$OUT/fabim68k_top.bit" \
     --json-netlist "$OUT/fabim68k_top.json" \
     --out-report "$OUT/build_report.json" \
     --out-html "$OUT/ecp5_floorplan.html" \
-    --seed "$SEED"
+    --seed "$SEED" \
+    "${HW_ARGS[@]}"
 
-echo "DONE: $OUT/fabim68k_top.bit (report: $OUT/build_report.json, floorplan: $OUT/ecp5_floorplan.html)"
+echo "DONE: report=$OUT/build_report.json floorplan=$OUT/ecp5_floorplan.html"

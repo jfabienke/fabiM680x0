@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Parse nextpnr-ecp5 logs + Trellis .config + .bit to enforce build gates and emit
+"""Parse Yosys + nextpnr-ecp5 logs, Trellis .config, and Lattice .bit to evaluate
+separate Build, Resource Budget, and Hardware Qualification verdicts, and emit
 machine-readable JSON + self-contained HTML5/SVG floorplan artifacts for CI."""
 from __future__ import annotations
 
@@ -11,6 +12,9 @@ import re
 import sys
 from pathlib import Path
 
+ECP5_SYNC_PREAMBLE = b"\xff\xff\xbd\xb3"
+LFE5U_25F_VERIFY_ID = b"\xe2\x00\x00\x00\x41\x11\x10\x43"
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -18,6 +22,50 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def validate_ecp5_bitstream(path: Path, min_bytes: int = 100_000) -> tuple[list[str], dict]:
+    """Validate Lattice ECP5-25F bitstream structure (rejects empty, all-zero, or wrong-part files)."""
+    errors: list[str] = []
+    if not path.is_file():
+        return [f"missing ECP5 .bit bitstream: {path}"], {}
+
+    data = path.read_bytes()
+    size = len(data)
+    if size < min_bytes:
+        errors.append(f"ECP5 .bit bitstream too small ({size} B < {min_bytes} B): {path}")
+
+    head = data[:4096]
+    sync_off = head.find(ECP5_SYNC_PREAMBLE)
+    idcode_off = head.find(LFE5U_25F_VERIFY_ID)
+    if sync_off < 0:
+        errors.append("ECP5 .bit missing Lattice sync preamble (0xFFFFBDB3) in header")
+    if idcode_off < 0:
+        errors.append("ECP5 .bit missing LFE5U-25F VERIFY_ID (0xE2000000 0x41111043) in header")
+
+    unique_bytes = len(set(data))
+    zero_ratio = (data.count(0) / size) if size else 1.0
+    if unique_bytes < 64 or zero_ratio > 0.99:
+        errors.append(
+            f"ECP5 .bit payload appears degenerate (unique_bytes={unique_bytes}, zero_ratio={zero_ratio:.4f})"
+        )
+
+    meta = {
+        "path": path.name,
+        "bytes": size,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sync_offset": sync_off,
+        "idcode_offset": idcode_off,
+        "unique_bytes": unique_bytes,
+    }
+    return errors, meta
+
+
+def parse_yosys_log(text: str) -> dict:
+    return {
+        "abc_equivalent": "ABC: Networks are equivalent." in text,
+        "check_zero_problems": "Found and reported 0 problems." in text,
+    }
 
 
 def parse_nextpnr_log(text: str) -> dict:
@@ -110,7 +158,6 @@ def parse_trellis_config_tiles(config_path: Path) -> dict:
                     elif "CIB" in ttype:
                         kind = "CIB"
                     entry = tiles.setdefault(cur_rc, {"r": r, "c": c, "kind": kind, "entries": 0, "luts": 0, "ffs": 0})
-                    # Prefer logic/macro classification over CIB at the same coordinate
                     if entry["kind"] in ("CIB", "OTHER") and kind not in ("CIB", "OTHER"):
                         entry["kind"] = kind
                 else:
@@ -146,7 +193,6 @@ def render_floorplan_html(report: dict, tile_map: dict, out_html: Path) -> None:
         elif kind == "PIO":
             color = "#22c55e"
         elif kind == "PLC2":
-            # Shade by LUT/config density
             dens = min(1.0, max(0.18, (t["luts"] / 8.0) if t["luts"] else (t["entries"] / 40.0)))
             r_ch = int(20 + 36 * dens)
             g_ch = int(95 + 125 * dens)
@@ -163,11 +209,17 @@ def render_floorplan_html(report: dict, tile_map: dict, out_html: Path) -> None:
 
     util = report["nextpnr"]["utilization"]
     clocks = report["nextpnr"]["clocks"]
+    v = report["verdicts"]
 
-    def util_row(label: str, key: str) -> str:
+    def badge(ok: bool, yes: str = "PASS", no: str = "FAIL") -> str:
+        cls = "pass" if ok else "fail"
+        return f"<span class='badge {cls}'>{yes if ok else no}</span>"
+
+    def util_row(label: str, key: str, limit: str = "") -> str:
         u = util.get(key, {"used": 0, "available": 1, "pct": 0})
         return (
             f"<tr><td>{html.escape(label)}</td><td>{u['used']:,} / {u['available']:,}</td>"
+            f"<td>{html.escape(limit)}</td>"
             f"<td><div class='bar'><div style='width:{min(100, u['pct'])}%'></div></div> {u['pct']}%</td></tr>"
         )
 
@@ -185,12 +237,16 @@ def render_floorplan_html(report: dict, tile_map: dict, out_html: Path) -> None:
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 24px; }}
   h1, h2 {{ margin: 0 0 12px 0; }}
-  .meta {{ color: #94a3b8; font-size: 13px; margin-bottom: 16px; }}
+  .meta {{ color: #94a3b8; font-size: 13px; margin-bottom: 12px; }}
+  .verdicts {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; font-size: 13px; }}
+  .badge {{ display: inline-block; padding: 3px 9px; border-radius: 999px; font-weight: 600; font-size: 12px; }}
+  .badge.pass {{ background: #14532d; color: #86efac; border: 1px solid #22c55e; }}
+  .badge.fail {{ background: #451a03; color: #fde68a; border: 1px solid #f59e0b; }}
   .grid {{ display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }}
   .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }}
   table {{ border-collapse: collapse; font-size: 13px; width: 100%; }}
   th, td {{ padding: 6px 10px; border-bottom: 1px solid #334155; text-align: left; }}
-  .bar {{ display: inline-block; width: 110px; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; vertical-align: middle; margin-right: 6px; }}
+  .bar {{ display: inline-block; width: 100px; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; vertical-align: middle; margin-right: 6px; }}
   .bar > div {{ height: 100%; background: #38bdf8; }}
   .pass {{ color: #4ade80; font-weight: 600; }}
   .fail {{ color: #fbbf24; font-weight: 600; }}
@@ -204,7 +260,13 @@ def render_floorplan_html(report: dict, tile_map: dict, out_html: Path) -> None:
   Part: <code>LFE5U-25F-6BG256C</code> &middot; Seed: <code>{report['seed']}</code> &middot;
   Router2 clean: <code>{report['nextpnr']['route_clean']}</code> ({report['nextpnr']['router2_iterations']} iters) &middot;
   Active tiles: <code>{tile_map['active_tiles']}</code> &middot;
-  Bitstream: <code>{report['bitstream']['bytes']:,} B</code> (SHA-256 <code>{report['bitstream']['sha256'][:16]}…</code>)
+  Bitstream: <code>{report['bitstream'].get('bytes', 0):,} B</code> (SHA-256 <code>{report['bitstream'].get('sha256', '')[:16]}…</code>)
+</div>
+<div class="verdicts">
+  <span>Build: {badge(v['build_passed'])}</span>
+  <span>Resource Budget: {badge(v['resource_budget_passed'])}</span>
+  <span>CI Timing Floor: {badge(v['ci_timing_floor_passed'])}</span>
+  <span>Hardware Qualified: {badge(v['hardware_qualified'], 'QUALIFIED', 'NOT QUALIFIED — DO NOT PROGRAM')}</span>
 </div>
 <div class="grid">
   <div class="card">
@@ -220,19 +282,19 @@ def render_floorplan_html(report: dict, tile_map: dict, out_html: Path) -> None:
       <span><i class="sw" style="background:#1e293b"></i>CIB routing</span>
     </div>
   </div>
-  <div style="display:flex;flex-direction:column;gap:16px;min-width:340px;">
+  <div style="display:flex;flex-direction:column;gap:16px;min-width:380px;">
     <div class="card">
-      <h2>Device Utilization</h2>
+      <h2>Device Utilization &amp; Project Budget</h2>
       <table>
-        <thead><tr><th>Resource</th><th>Used</th><th>Share</th></tr></thead>
+        <thead><tr><th>Resource</th><th>Used</th><th>Budget</th><th>Share</th></tr></thead>
         <tbody>
-          {util_row('TRELLIS_COMB', 'TRELLIS_COMB')}
-          {util_row('TRELLIS_FF', 'TRELLIS_FF')}
-          {util_row('DP16KD (EBR)', 'DP16KD')}
-          {util_row('MULT18X18D (DSP)', 'MULT18X18D')}
-          {util_row('TRELLIS_IO', 'TRELLIS_IO')}
-          {util_row('DCCA', 'DCCA')}
-          {util_row('TRELLIS_RAMW', 'TRELLIS_RAMW')}
+          {util_row('TRELLIS_COMB', 'TRELLIS_COMB', f"<= {report['limits']['max_comb']:,}")}
+          {util_row('TRELLIS_FF', 'TRELLIS_FF', f"<= {report['limits']['max_ff']:,}")}
+          {util_row('DP16KD (EBR)', 'DP16KD', f"<= {report['limits']['max_ebr']}")}
+          {util_row('MULT18X18D (DSP)', 'MULT18X18D', f"<= {report['limits']['max_dsp']}")}
+          {util_row('TRELLIS_IO', 'TRELLIS_IO', '= 115')}
+          {util_row('DCCA', 'DCCA', '')}
+          {util_row('TRELLIS_RAMW', 'TRELLIS_RAMW', '= 0')}
         </tbody>
       </table>
     </div>
@@ -257,99 +319,174 @@ def main() -> int:
     ap.add_argument("--config", type=Path, required=True)
     ap.add_argument("--bitstream", type=Path, required=True)
     ap.add_argument("--json-netlist", type=Path, required=True)
+    ap.add_argument("--yosys-log", type=Path, default=None, help="Optional Yosys log to verify ABC9 equivalence")
     ap.add_argument("--out-report", type=Path, required=True)
     ap.add_argument("--out-html", type=Path, required=True)
     ap.add_argument("--seed", type=int, default=5)
-    ap.add_argument("--max-comb", type=int, default=19500)
+    # Original project resource budget ceilings
+    ap.add_argument("--max-comb", type=int, default=18950)
+    ap.add_argument("--max-ff", type=int, default=6000)
     ap.add_argument("--max-ebr", type=int, default=32)
     ap.add_argument("--max-dsp", type=int, default=5)
-    ap.add_argument("--min-bus-mhz", type=float, default=80.0)
+    # CI non-regression timing floors (separate from full hardware qualification)
+    ap.add_argument("--min-bus-mhz", type=float, default=85.90)
     ap.add_argument("--min-core-mhz", type=float, default=28.0)
+    # Hardware qualification timing targets (Base64 Rev C)
+    ap.add_argument("--hw-min-bus-mhz", type=float, default=85.90)
+    ap.add_argument("--hw-min-core-mhz", type=float, default=42.95)
+    ap.add_argument("--require-hw-qualified", action="store_true",
+                    help="Fail non-zero unless full hardware qualification also passes")
     args = ap.parse_args()
 
-    errors: list[str] = []
+    build_errors: list[str] = []
+    budget_errors: list[str] = []
+    ci_timing_errors: list[str] = []
+    hw_qual_errors: list[str] = []
+
     for label, p, min_bytes in (
         ("Yosys netlist JSON", args.json_netlist, 1024),
         ("nextpnr log", args.nextpnr_log, 256),
         ("Trellis .config", args.config, 1024),
-        ("ECP5 .bit bitstream", args.bitstream, 100_000),
     ):
         if not p.is_file():
-            errors.append(f"missing {label}: {p}")
+            build_errors.append(f"missing {label}: {p}")
         elif p.stat().st_size < min_bytes:
-            errors.append(f"{label} too small ({p.stat().st_size} B < {min_bytes} B): {p}")
+            build_errors.append(f"{label} too small ({p.stat().st_size} B < {min_bytes} B): {p}")
 
-    if errors:
-        for e in errors:
+    bit_errors, bit_meta = validate_ecp5_bitstream(args.bitstream)
+    build_errors.extend(bit_errors)
+
+    yosys_info = None
+    if args.yosys_log is not None:
+        if not args.yosys_log.is_file():
+            build_errors.append(f"missing Yosys log: {args.yosys_log}")
+        else:
+            yosys_info = parse_yosys_log(args.yosys_log.read_text(encoding="utf-8", errors="replace"))
+            if not yosys_info["abc_equivalent"]:
+                build_errors.append("Yosys log missing 'ABC: Networks are equivalent.' verification")
+            if not yosys_info["check_zero_problems"]:
+                build_errors.append("Yosys check pass did not report 0 problems")
+
+    if not args.nextpnr_log.is_file() or not args.config.is_file():
+        for e in build_errors:
             print(f"ECP5_GATE FAIL: {e}", file=sys.stderr)
         return 1
 
     nxt = parse_nextpnr_log(args.nextpnr_log.read_text(encoding="utf-8", errors="replace"))
     tiles = parse_trellis_config_tiles(args.config)
 
+    # 1. Build integrity gate
     if not nxt["finished_normally"]:
-        errors.append("nextpnr-ecp5 did not print 'Info: Program finished normally.'")
+        build_errors.append("nextpnr-ecp5 did not print 'Info: Program finished normally.'")
     if nxt["errors_reported"] not in (0, None):
-        errors.append(f"nextpnr-ecp5 reported {nxt['errors_reported']} errors")
+        build_errors.append(f"nextpnr-ecp5 reported {nxt['errors_reported']} errors")
     if not nxt["route_clean"]:
-        errors.append(f"routing not clean (final_router_state={nxt['final_router_state']})")
+        build_errors.append(f"routing not clean (final_router_state={nxt['final_router_state']})")
+    if tiles["active_tiles"] < 500:
+        build_errors.append(f"Trellis .config contains only {tiles['active_tiles']} active tiles")
 
+    # 2. Project resource budget gate
     util = nxt["utilization"]
     comb = util.get("TRELLIS_COMB", {}).get("used", 0)
+    ff = util.get("TRELLIS_FF", {}).get("used", 0)
     ebr = util.get("DP16KD", {}).get("used", 0)
     dsp = util.get("MULT18X18D", {}).get("used", 0)
     ramw = util.get("TRELLIS_RAMW", {}).get("used", 0)
     io_cnt = util.get("TRELLIS_IO", {}).get("used", 0)
 
     if comb <= 0 or comb > args.max_comb:
-        errors.append(f"TRELLIS_COMB={comb} outside (0, {args.max_comb}]")
+        budget_errors.append(f"TRELLIS_COMB={comb} outside (0, {args.max_comb}]")
+    if ff <= 0 or ff > args.max_ff:
+        budget_errors.append(f"TRELLIS_FF={ff} outside (0, {args.max_ff}]")
     if ebr <= 0 or ebr > args.max_ebr:
-        errors.append(f"DP16KD={ebr} outside (0, {args.max_ebr}]")
+        budget_errors.append(f"DP16KD={ebr} outside (0, {args.max_ebr}]")
     if dsp <= 0 or dsp > args.max_dsp:
-        errors.append(f"MULT18X18D={dsp} outside (0, {args.max_dsp}]")
+        budget_errors.append(f"MULT18X18D={dsp} outside (0, {args.max_dsp}]")
     if ramw != 0:
-        errors.append(f"TRELLIS_RAMW={ramw} != 0 (unexpected distributed RAM)")
+        budget_errors.append(f"TRELLIS_RAMW={ramw} != 0 (unexpected distributed RAM)")
     if io_cnt != 115:
-        errors.append(f"TRELLIS_IO={io_cnt} != 115 (Base64 Rev C pin contract)")
+        budget_errors.append(f"TRELLIS_IO={io_cnt} != 115 (Base64 Rev C pin contract)")
 
+    # 3. CI non-regression timing floor
     bus_mhz = nxt["clocks"].get("bus_clk", {}).get("fmax_mhz", 0.0)
     core_mhz = nxt["clocks"].get("core_clk", {}).get("fmax_mhz", 0.0)
     if bus_mhz < args.min_bus_mhz:
-        errors.append(f"bus_clk {bus_mhz:.2f} MHz < {args.min_bus_mhz:.2f} MHz")
+        ci_timing_errors.append(f"bus_clk {bus_mhz:.2f} MHz < CI floor {args.min_bus_mhz:.2f} MHz")
     if core_mhz < args.min_core_mhz:
-        errors.append(f"core_clk {core_mhz:.2f} MHz < {args.min_core_mhz:.2f} MHz")
+        ci_timing_errors.append(f"core_clk {core_mhz:.2f} MHz < CI floor {args.min_core_mhz:.2f} MHz")
 
-    if tiles["active_tiles"] < 500:
-        errors.append(f"Trellis .config contains only {tiles['active_tiles']} active tiles")
+    # 4. Hardware qualification gate (Base64 Rev C board targets)
+    if not nxt["clocks"]:
+        hw_qual_errors.append("no clock timing results parsed from nextpnr log")
+    for cname, cinfo in sorted(nxt["clocks"].items()):
+        if cinfo.get("status") != "PASS":
+            hw_qual_errors.append(
+                f"clock '{cname}' failed constraint ({cinfo['fmax_mhz']:.2f} MHz < {cinfo['target_mhz']:.2f} MHz)"
+            )
+    if bus_mhz < args.hw_min_bus_mhz:
+        hw_qual_errors.append(f"bus_clk {bus_mhz:.2f} MHz < Rev C target {args.hw_min_bus_mhz:.2f} MHz")
+    if core_mhz < args.hw_min_core_mhz:
+        hw_qual_errors.append(f"core_clk {core_mhz:.2f} MHz < Rev C target {args.hw_min_core_mhz:.2f} MHz")
+
+    build_passed = len(build_errors) == 0
+    budget_passed = len(budget_errors) == 0
+    ci_timing_passed = len(ci_timing_errors) == 0
+    hw_qualified = build_passed and budget_passed and len(hw_qual_errors) == 0
+    ci_passed = build_passed and budget_passed and ci_timing_passed
 
     report = {
-        "schema": "fabim680x0.ecp5_build_report.v1",
+        "schema": "fabim680x0.ecp5_build_report.v2",
         "part": "LFE5U-25F-6BG256C",
         "seed": args.seed,
+        "limits": {
+            "max_comb": args.max_comb,
+            "max_ff": args.max_ff,
+            "max_ebr": args.max_ebr,
+            "max_dsp": args.max_dsp,
+            "ci_min_bus_mhz": args.min_bus_mhz,
+            "ci_min_core_mhz": args.min_core_mhz,
+            "hw_min_bus_mhz": args.hw_min_bus_mhz,
+            "hw_min_core_mhz": args.hw_min_core_mhz,
+        },
+        "yosys": yosys_info,
         "nextpnr": nxt,
         "floorplan": {"rows": tiles["rows"], "cols": tiles["cols"], "active_tiles": tiles["active_tiles"]},
-        "bitstream": {
-            "path": args.bitstream.name,
-            "bytes": args.bitstream.stat().st_size,
-            "sha256": sha256_file(args.bitstream),
+        "bitstream": bit_meta,
+        "verdicts": {
+            "build_passed": build_passed,
+            "resource_budget_passed": budget_passed,
+            "ci_timing_floor_passed": ci_timing_passed,
+            "hardware_qualified": hw_qualified,
+            "programmable_artifact_allowed": hw_qualified,
+            "ci_passed": ci_passed,
         },
-        "gate_errors": errors,
-        "passed": len(errors) == 0,
+        "errors": {
+            "build": build_errors,
+            "resource_budget": budget_errors,
+            "ci_timing": ci_timing_errors,
+            "hardware_qualification": hw_qual_errors,
+        },
     }
 
     args.out_report.parent.mkdir(parents=True, exist_ok=True)
     args.out_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     render_floorplan_html(report, tiles, args.out_html)
 
-    if errors:
-        for e in errors:
-            print(f"ECP5_GATE FAIL: {e}", file=sys.stderr)
+    failed = (not ci_passed) or (args.require_hw_qualified and not hw_qualified)
+    if failed:
+        for bucket, errs in report["errors"].items():
+            if bucket == "hardware_qualification" and not args.require_hw_qualified:
+                continue
+            for e in errs:
+                print(f"ECP5_GATE FAIL [{bucket}]: {e}", file=sys.stderr)
         return 1
 
+    hw_label = "QUALIFIED" if hw_qualified else "NOT_QUALIFIED (diagnostic artifacts only)"
     print(
-        f"ECP5_GATE PASS: COMB={comb} FF={util.get('TRELLIS_FF',{}).get('used',0)} "
-        f"EBR={ebr} DSP={dsp} bus_clk={bus_mhz:.2f} MHz core_clk={core_mhz:.2f} MHz "
-        f"bit={report['bitstream']['bytes']} B tiles={tiles['active_tiles']}"
+        f"ECP5_CI PASS | build=PASS budget=PASS hw_qual={hw_label} | "
+        f"COMB={comb} FF={ff} EBR={ebr} DSP={dsp} "
+        f"bus_clk={bus_mhz:.2f} MHz core_clk={core_mhz:.2f} MHz "
+        f"bit={bit_meta['bytes']} B tiles={tiles['active_tiles']}"
     )
     return 0
 

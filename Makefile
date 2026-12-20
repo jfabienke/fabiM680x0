@@ -40,6 +40,7 @@ synth-ecp5:
 	mkdir -p build/ecp5
 	yosys -q -l build/ecp5/yosys.log -s toolchains/yosys-nextpnr/synth_ecp5.ys
 	@test -s build/ecp5/fabim68k_top.json
+	@grep -q "ABC: Networks are equivalent." build/ecp5/yosys.log
 
 build-ecp5:
 	bash toolchains/yosys-nextpnr/build_base64.sh

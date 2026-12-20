@@ -23,19 +23,19 @@ bash toolchains/yosys-nextpnr/build_base64.sh --synth-only
 ```
 
 Generated artifacts under `build/ecp5/`:
-- `fabim68k_top.json` — Yosys ECP5-25F gate-level netlist
+- `fabim68k_top.json` — Yosys ECP5-25F gate-level netlist (`ecp5_cuts.abc`, ABC9 equivalence checked)
 - `fabim68k_top.config` — Project Trellis text configuration
-- `fabim68k_top.bit` — Compressed ECP5-25F bitstream (`ecppack --compress`)
-- `build_report.json` — Machine-readable utilization, clock Fmax, routing cleanliness, and bitstream SHA-256
+- `fabim68k_top.bit` — Compressed ECP5-25F bitstream (`ecppack --compress`, LFE5U-25F sync + IDCODE verified locally; **not published in CI while `hardware_qualified == false`**)
+- `build_report.json` — Machine-readable report separating **`build_passed`**, **`resource_budget_passed`** (`<= 18,950` COMB, `<= 6,000` FF, `<= 32` EBR, `<= 5` DSP), **`ci_timing_floor_passed`**, and **`hardware_qualified`** (`bus_clk >= 85.90 MHz` and `core_clk >= 42.95 MHz`)
 - `ecp5_floorplan.html` — Self-contained interactive SVG tile utilization floorplan
 
-## Expected LFE5U-25F Utilization (`reply-tag`)
+## Expected LFE5U-25F Utilization (`reply-tag`, ABC9 cuts)
 
-| Resource | Used (`Yosys 0.71` / `0.72`) | LFE5U-25F Capacity | Utilization |
-|---|---:|---:|---:|
-| LUT4 / COMB | `18,677` / `19,024` | `24,288` | `76.9% – 78.3%` |
-| Flip-Flops | `4,334` | `24,288` | `17.8%` |
-| EBR (`DP16KD`) | `31` | `56` | `55.4%` |
-| DSP (`MULT18X18D`) | `5` | `28` | `17.9%` |
+| Resource | Used (`reply-tag`) | Project Budget | LFE5U-25F Capacity | Utilization |
+|---|---:|---:|---:|---:|
+| LUT4 / COMB | `~18,617` | `<= 18,950` | `24,288` | `~76.7%` |
+| Flip-Flops | `4,334` | `<= 6,000` | `24,288` | `17.8%` |
+| EBR (`DP16KD`) | `31` | `<= 32` | `56` | `55.4%` |
+| DSP (`MULT18X18D`) | `5` | `<= 5` | `28` | `17.9%` |
 
 > **Timing & Hardware Note:** The Base64 Rev C board targets `85.90 MHz` `bus_clk` / `42.95 MHz` `core_clk`. Current `reply-tag` timing closes cleanly at `~29.6 – 30.5 MHz` CPU (`93+ MHz` bus); closing full `42.95 MHz` Rev C timing and physical Amiga 500 hardware compatibility testing remain pending (see [`../../docs/architecture-and-status.md`](../../docs/architecture-and-status.md)).

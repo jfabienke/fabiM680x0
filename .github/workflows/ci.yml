@@ -171,34 +171,53 @@ jobs:
       - name: Run fail-closed Base64 Rev C ECP5-25F build (Yosys -> nextpnr-ecp5 -> ecppack)
         run: SEED=5 bash toolchains/yosys-nextpnr/build_base64.sh
 
-      - name: Publish ECP5 build report summary
+      - name: Publish ECP5 build, resource budget, and hardware qualification summary
+        id: ecp5-summary
         run: |
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
+          python3 - <<'PY'
+          import json, os
           from pathlib import Path
           r = json.loads(Path("build/ecp5/build_report.json").read_text())
           u = r["nextpnr"]["utilization"]
           c = r["nextpnr"]["clocks"]
-          print("### Base64 Rev C (`LFE5U-25F-6BG256C`) Independent Build Report")
-          print(f"- **Routing clean (`router2`):** `{r['nextpnr']['route_clean']}` ({r['nextpnr']['router2_iterations']} iterations, `0` conflicts)")
-          print(f"- **Utilization:** COMB `{u['TRELLIS_COMB']['used']:,}/{u['TRELLIS_COMB']['available']:,}` ({u['TRELLIS_COMB']['pct']}%), FF `{u['TRELLIS_FF']['used']:,}`, EBR `{u['DP16KD']['used']}/56`, DSP `{u['MULT18X18D']['used']}/28`, IO `{u['TRELLIS_IO']['used']}`")
-          print(f"- **Clocks:** `bus_clk` = `{c['bus_clk']['fmax_mhz']:.2f} MHz` ({c['bus_clk']['status']}), `core_clk` = `{c['core_clk']['fmax_mhz']:.2f} MHz` ({c['core_clk']['status']} vs 42.95 MHz Rev C target)")
-          print(f"- **Bitstream:** `{r['bitstream']['path']}` (`{r['bitstream']['bytes']:,} B`, SHA-256 `{r['bitstream']['sha256']}`)")
-          print(f"- **Floorplan:** `{r['floorplan']['active_tiles']}` active tiles (`ecp5_floorplan.html` uploaded as CI artifact)")
+          v = r["verdicts"]
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          lines = [
+              "### Base64 Rev C (`LFE5U-25F-6BG256C`) Independent Build Report",
+              f"- **Build integrity:** `{'PASS' if v['build_passed'] else 'FAIL'}` (ABC9 equiv=`{r['yosys']['abc_equivalent']}`, router2 clean=`{r['nextpnr']['route_clean']}`, {r['nextpnr']['router2_iterations']} iters, `0` conflicts)",
+              f"- **Resource budget (`<=18,950` COMB, `<=6,000` FF, `<=32` EBR, `<=5` DSP):** `{'PASS' if v['resource_budget_passed'] else 'FAIL'}`",
+              f"- **Hardware qualification (`bus_clk>=85.90 MHz` & `core_clk>=42.95 MHz`):** `{'QUALIFIED' if v['hardware_qualified'] else 'NOT QUALIFIED (programmable .bit withheld)'}`",
+              f"- **Utilization:** COMB `{u['TRELLIS_COMB']['used']:,}/{u['TRELLIS_COMB']['available']:,}` ({u['TRELLIS_COMB']['pct']}%), FF `{u['TRELLIS_FF']['used']:,}`, EBR `{u['DP16KD']['used']}/56`, DSP `{u['MULT18X18D']['used']}/28`, IO `{u['TRELLIS_IO']['used']}`",
+              f"- **Clocks:** `bus_clk` = `{c['bus_clk']['fmax_mhz']:.2f} MHz` ({c['bus_clk']['status']}), `core_clk` = `{c['core_clk']['fmax_mhz']:.2f} MHz` ({c['core_clk']['status']} vs 42.95 MHz Rev C target)",
+              f"- **Verified bitstream (local check only while unqualified):** `{r['bitstream']['bytes']:,} B` (LFE5U-25F sync+IDCODE valid, SHA-256 `{r['bitstream']['sha256']}`)",
+              f"- **Floorplan:** `{r['floorplan']['active_tiles']}` active tiles (`ecp5_floorplan.html` uploaded as diagnostic artifact)",
+          ]
+          with summary.open("a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as f:
+              f.write(f"hardware_qualified={'true' if v['hardware_qualified'] else 'false'}\n")
           PY
 
-      - name: Upload ECP5 reports, floorplan HTML & bitstream artifact
+      - name: Upload ECP5 diagnostic reports & floorplan HTML (non-programmable)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fabim680x0-ecp5-base64-revc
+          name: fabim680x0-ecp5-base64-revc-diagnostics
           path: |
             build/ecp5/build_report.json
             build/ecp5/ecp5_floorplan.html
             build/ecp5/nextpnr.log
             build/ecp5/nextpnr_report.json
             build/ecp5/yosys.log
+
+      - name: Upload programmable ECP5 bitstream (only when hardware qualified)
+        if: steps.ecp5-summary.outputs.hardware_qualified == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fabim680x0-ecp5-base64-revc-bitstream
+          path: |
             build/ecp5/fabim68k_top.bit
+            build/ecp5/build_report.json
 
   u50c-synth:
     name: UltraScale+ (Alveo U50C) Dual-Target Synthesis Verification

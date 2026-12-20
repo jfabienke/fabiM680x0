@@ -2,8 +2,10 @@
 # Run from the repository root:
 #   yosys -s toolchains/yosys-nextpnr/synth_ecp5.ys
 #
-# Produces build/ecp5/fabim68k_top.json targeting Lattice LFE5U-25F-6BG256C
-# (Base64 Rev C + iCESugar-Pro) with ECP5 LUT4 cone-barrier hints enabled.
+# Uses the verified ABC9 cuts recipe (`ecp5_cuts.abc`) with CPU control wire
+# keep attributes cleared after technology mapping so ABC9 recovers the
+# <= 18,950 COMB / >= 85.90 MHz bus_clk project budget while checking
+# combinational equivalence (`ABC: Networks are equivalent.`).
 
 read_verilog -DFABIM68K_KEEP_BARRIERS \
     rtl/memory/amiga_addr_decode.v \
@@ -22,6 +24,15 @@ read_verilog -DFABIM68K_KEEP_BARRIERS \
     platforms/base64/m68k_bus_bridge.v \
     platforms/base64/fabim68k_top.v
 
-synth_ecp5 -top fabim68k_top -nowidelut -abc9 -json build/ecp5/fabim68k_top.json
+synth_lattice -family ecp5 -nowidelut -top fabim68k_top -run begin:map_luts
+check -latchonly -assert
+techmap -map +/lattice/latches_map.v
+select -assert-any fabim68k_top/w:u_cpu.* fabim68k_top/a:keep %i
+setattr -unset keep fabim68k_top/w:u_cpu.* fabim68k_top/a:keep %i
+select -assert-none fabim68k_top/w:u_cpu.* fabim68k_top/a:keep %i
+clean
+abc9 -maxlut 4 -script toolchains/yosys-nextpnr/ecp5_cuts.abc
+clean
+synth_lattice -family ecp5 -nowidelut -top fabim68k_top -run map_cells: -json build/ecp5/fabim68k_top.json
 check -assert
 stat

@@ -61,9 +61,9 @@ fi
     --lpf "$LPF" \
     --seed "$SEED" \
     --gpu all \
-    --out-config "$OUT/fabim68k_top.config" \
-    --out-timing "$OUT/fabim68k_top.timing.txt" \
-    --out-viz-html "$OUT/fabim68k_top.viz.html"
+    --config "$OUT/fabim68k_top.config" \
+    --timing-report "$OUT/fabim68k_top.timing.txt" \
+    --viz-html "$OUT/fabim68k_top.viz.html"
 
 for f in "$OUT/fabim68k_top.config" "$OUT/fabim68k_top.timing.txt" "$OUT/fabim68k_top.viz.html"; do
     if [[ ! -s "$f" ]]; then
