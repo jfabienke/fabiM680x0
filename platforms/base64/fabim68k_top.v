@@ -58,6 +58,7 @@ module fabim68k_top (
 	parameter [31:0] CACHE_EPOCH_MAX = 13'h1fff;
 	parameter [0:0] COMPAT_68000_ERR_FRAME = 1'b0;
 	parameter [0:0] SD_BOOT_ROM_EN = 1'b0;
+	parameter integer CPU_DIV = 2;
 	input wire clk_7m_revc;
 	input wire clk_12x_revc;
 	input wire clk_i;
@@ -108,8 +109,24 @@ module fabim68k_top (
 	reg [15:0] por_cnt = 16'd0;
 	reg ext_por_n = 1'b0;
     wire bus_clk, core_clk;
-    reg cpu_phase = 1'b0;
-    always @(posedge bus_clk) cpu_phase <= !cpu_phase;
+    wire cpu_phase;
+    wire cpu_pre_launch;
+    reg fast_pending = 0;
+    reg br_pending = 0;
+    generate
+        if (CPU_DIV == 3) begin : g_div3
+            reg [1:0] cpu_div_q = 2'd0;
+            always @(posedge bus_clk)
+                cpu_div_q <= (cpu_div_q == 2'd2) ? 2'd0 : (cpu_div_q + 2'd1);
+            assign cpu_phase = (cpu_div_q == 2'd2);
+            assign cpu_pre_launch = (cpu_div_q == 2'd1);
+        end else begin : g_div2
+            reg cpu_phase_q = 1'b0;
+            always @(posedge bus_clk) cpu_phase_q <= !cpu_phase_q;
+            assign cpu_phase = cpu_phase_q;
+            assign cpu_pre_launch = !cpu_phase_q;
+        end
+    endgenerate
     DCCA u_bus_clock(.CLKI(clk_12x_revc), .CE(1'b1), .CLKO(bus_clk));
     DCCA u_cpu_clock(.CLKI(clk_12x_revc), .CE(cpu_phase), .CLKO(core_clk));
 
@@ -152,6 +169,7 @@ module fabim68k_top (
     always @(posedge core_clk) cache_por <= {cache_por[0], ext_por_n};
     wire fast_req_valid;
 	wire fast_req_ready;
+    wire fast_req_ready_cpu = fast_req_ready && !fast_pending;
 	wire fast_req_write;
 	wire fast_req_burst4;
 	wire [24:0] fast_req_addr;
@@ -164,7 +182,7 @@ module fabim68k_top (
     reg [24:0] fast_launch_addr;
     reg [31:0] fast_launch_wdata;
     always @(posedge bus_clk) begin
-        fast_launch <= !cpu_phase && fast_req_valid;
+        fast_launch <= cpu_pre_launch && fast_req_valid && !fast_pending;
         fast_launch_write <= fast_req_write;
         fast_launch_burst4 <= fast_req_burst4;
         fast_launch_ben <= fast_req_ben;
@@ -173,7 +191,7 @@ module fabim68k_top (
     end
 `ifndef SYNTHESIS
     always @(posedge bus_clk)
-        if (ext_por_n && (u_sdram.req_valid !== (cpu_phase && fast_req_valid) ||
+        if (ext_por_n && (u_sdram.req_valid !== (cpu_phase && fast_req_valid && !fast_pending) ||
                 (u_sdram.req_valid && (fast_launch_write !== fast_req_write ||
                 fast_launch_burst4 !== fast_req_burst4 ||
                 fast_launch_ben !== fast_req_ben ||
@@ -252,7 +270,7 @@ module fabim68k_top (
     reg [31:0] br_launch_addr;
     reg [31:0] br_launch_wdata;
     always @(posedge bus_clk) begin
-        br_launch <= !cpu_phase && br_req_valid;
+        br_launch <= cpu_pre_launch && br_req_valid && !br_pending;
         br_launch_write <= br_req_write;
         br_launch_rmw <= br_req_rmw;
         br_launch_size <= br_req_size;
@@ -263,7 +281,7 @@ module fabim68k_top (
     end
 `ifndef SYNTHESIS
     always @(posedge bus_clk)
-        if (ext_por_n && (u_bridge.req_valid !== (cpu_phase && br_req_valid) ||
+        if (ext_por_n && (u_bridge.req_valid !== (cpu_phase && br_req_valid && !br_pending) ||
                 (u_bridge.req_valid && (br_launch_write !== br_req_write ||
                 br_launch_rmw !== br_req_rmw ||
                 br_launch_size !== br_req_size ||
@@ -388,7 +406,6 @@ module fabim68k_top (
 	wire br_d_lo_oe;
 	wire br_d_hi_oe;
 	wire cache_local_active;
-    reg fast_pending = 0;
 	wire br_fast_req_valid;
 	wire br_fast_req_write;
 	wire [24:0] br_fast_req_addr;
@@ -518,7 +535,6 @@ module fabim68k_top (
 	    // Both controllers accept at most one outstanding transaction per
     // interface. A pulse between CPU edges must survive to the next edge.
     // A burst reply transfers both 32-bit halves together.
-    reg br_pending = 0;
     reg [63:0] held_fast;
     reg [41:0] held_br;
     wire [63:0] cpu_fast_reply = fast_pending ? held_fast :
@@ -546,20 +562,23 @@ module fabim68k_top (
         end
     end
     final begin
+        $display("CPU_DIV=%0d", CPU_DIV);
         $display("HALF fast=%0d/%0d held=%0d bridge=%0d/%0d held=%0d",
                  fast_seen, fast_sent, fast_held, br_seen, br_sent, br_held);
     end
     always @(posedge bus_clk)
-        if (ext_por_n && ((fast_pending && fast_resp_valid) || (br_pending && br_resp_valid)))
-            $fatal(1, "Consecutive replies exceed the two-to-one interface capacity");
+        if (ext_por_n && !cpu_phase && ((fast_pending && fast_resp_valid) || (br_pending && br_resp_valid)))
+            $fatal(1, "Consecutive replies exceed the clock-bridge capacity");
 `endif
     always @(posedge bus_clk or negedge ext_por_n) begin
         if (!ext_por_n) begin
             fast_pending <= 0;
             br_pending <= 0;
         end else begin
-            fast_pending <= !cpu_phase && fast_resp_valid;
-            br_pending <= !cpu_phase && br_resp_valid;
+            fast_pending <= cpu_phase ? (fast_pending && fast_resp_valid)
+                                      : (fast_pending || fast_resp_valid);
+            br_pending <= cpu_phase ? (br_pending && br_resp_valid)
+                                    : (br_pending || br_resp_valid);
             if (fast_resp_valid)
                 held_fast <= {fast_resp_rdata, fast_resp_rdata_lo};
             if (br_resp_valid)
@@ -641,7 +660,7 @@ module fabim68k_top (
 		.cpu_resp_tas_trap(cpu_resp_tas_trap),
 		.cpu_resp_iack_vector(cpu_resp_iack_vector),
 		.fast_req_valid(fast_req_valid),
-		.fast_req_ready(fast_req_ready),
+		.fast_req_ready(fast_req_ready_cpu),
 		.fast_req_write(fast_req_write),
 		.fast_req_burst4(fast_req_burst4),
 		.fast_req_addr(fast_req_addr),
@@ -651,7 +670,7 @@ module fabim68k_top (
 		.fast_resp_rdata(fast_q[63:32]),
 		.fast_resp_rdata_lo(fast_q[31:0]),
 		.br_req_valid(br_req_valid),
-		.br_req_ready(br_req_ready),
+		.br_req_ready(br_req_ready && !br_pending),
 		.br_req_write(br_req_write),
 		.br_req_rmw(br_req_rmw),
 		.br_req_size(br_req_size),

@@ -39,11 +39,11 @@ U50C_RTL := \
 	$(ROOT)/platforms/u50c/fabim68k_u50_sys.v \
 	$(ROOT)/platforms/u50c/mxrt_personality.v
 
-.PHONY: all check runner-tests lpf heartbeat bridge step3 zorro2 cpu step4 step5 cache-races u50c-boot clean
+.PHONY: all check runner-tests lpf heartbeat bridge step3 zorro2 cpu step4 step5 step4-div3 step5-div3 cache-races u50c-boot clean
 
 all: check
 
-check: runner-tests lpf heartbeat bridge step3 zorro2 cpu step4 step5 cache-races u50c-boot
+check: runner-tests lpf heartbeat bridge step3 zorro2 cpu step4 step5 step4-div3 step5-div3 cache-races u50c-boot
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -92,6 +92,16 @@ step5: $(BUILD)
 	$(IVERILOG) -g2012 -Wno-timescale -s tb_step5_cache -o $(BUILD)/tb_step5_cache.vvp \
 		$(MEM_RTL) $(CPU_RTL) $(CACHE_RTL) $(BASE64_SHELL) sim_primitives.v tb_step5_cache.sv
 	$(RUNNER) --suite tb_step5_cache --check-half $(BUILD)/tb_step5_cache.vvp
+
+step4-div3: $(BUILD)
+	$(IVERILOG) -g2012 -Wno-timescale -P tb_step4_boot.CPU_DIV=3 -s tb_step4_boot -o $(BUILD)/tb_step4_boot_div3.vvp \
+		$(MEM_RTL) $(CPU_RTL) $(CACHE_RTL) $(BASE64_SHELL) sim_primitives.v tb_step4_boot.sv
+	$(RUNNER) --suite tb_step4_boot_div3 --check-half $(BUILD)/tb_step4_boot_div3.vvp
+
+step5-div3: $(BUILD)
+	$(IVERILOG) -g2012 -Wno-timescale -P tb_step5_cache.CPU_DIV=3 -s tb_step5_cache -o $(BUILD)/tb_step5_cache_div3.vvp \
+		$(MEM_RTL) $(CPU_RTL) $(CACHE_RTL) $(BASE64_SHELL) sim_primitives.v tb_step5_cache.sv
+	$(RUNNER) --suite tb_step5_cache_div3 --check-half $(BUILD)/tb_step5_cache_div3.vvp
 
 cache-races: $(BUILD)
 	$(IVERILOG) -g2012 -Wno-timescale -s tb_cache_races -o $(BUILD)/tb_cache_races.vvp \

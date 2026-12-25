@@ -316,6 +316,7 @@ endmodule
 
 
 module tb_step4_boot;
+    parameter integer CPU_DIV = 2;
 
     // -----------------------------------------------------------------------
     // 1. NTSC 12x (85.909 MHz, T = 11.64 ns), synchronous 7.159 MHz, 25 MHz
@@ -395,7 +396,8 @@ module tb_step4_boot;
         .HB_LOCK_CYCLES         (64),
         .HB_BLINK_HALF          (128),
         .COMPAT_68000_ERR_FRAME (1'b0),
-        .SD_BOOT_ROM_EN         (1'b0)
+        .SD_BOOT_ROM_EN         (1'b0),
+        .CPU_DIV                (CPU_DIV)
     ) u_dut (
         .clk_7m_revc  (clk_7m_revc),
         .clk_12x_revc (clk_12x_revc),

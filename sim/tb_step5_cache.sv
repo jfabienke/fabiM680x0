@@ -287,6 +287,7 @@ endmodule
 
 
 module tb_step5_cache;
+    parameter integer CPU_DIV = 2;
 
     // -----------------------------------------------------------------------
     // 1. Clocks: NTSC 12x (85.909 MHz), synchronous 7.159 MHz, 25 MHz
@@ -366,7 +367,8 @@ module tb_step5_cache;
         .HB_BLINK_HALF          (128),
         .CACHE_EPOCH_MAX        (8),
         .COMPAT_68000_ERR_FRAME (1'b0),
-        .SD_BOOT_ROM_EN         (1'b0)
+        .SD_BOOT_ROM_EN         (1'b0),
+        .CPU_DIV                (CPU_DIV)
     ) u_dut (
         .clk_7m_revc  (clk_7m_revc),
         .clk_12x_revc (clk_12x_revc),
