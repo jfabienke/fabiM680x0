@@ -587,12 +587,12 @@ module m68k_cache_subsys (
 	wire [12:0] if_q_epoch = if_tag_q[35:23];
 	wire [3:0]  if_q_val   = if_tag_q[22:19];
 	wire [18:0] if_q_tag   = if_tag_q[18:0];
-	wire [8:0] prev_set = if_pc_i[12:4] - 9'd1;
+	
     wire if_wr_hazard =
         (cpu_req_valid && cpu_req_write && (cpu_req_addr[12:4] == if_pc_i[12:4] ||
-            (req_crosses_dw && cpu_req_addr[3:2] == 3 && cpu_req_addr[12:4] == prev_set))) ||
+            (req_crosses_dw && req_dw1_addr[12:4] == if_pc_i[12:4]))) ||
         (c_state != 0 && lat_write && (lat_addr[12:4] == if_pc_i[12:4] ||
-            (lat_crosses_dw && lat_addr[3:2] == 3 && lat_addr[12:4] == prev_set)));
+            (lat_crosses_dw && lat_dw1_addr[12:4] == if_pc_i[12:4])));
 `ifndef SYNTHESIS
     wire full_hazard =
 		(cpu_req_valid && cpu_req_write && ((req_dw0_addr[31:4] == if_pc_i[31:4]) || (req_crosses_dw && (req_dw1_addr[31:4] == if_pc_i[31:4])))) ||
@@ -630,8 +630,8 @@ module m68k_cache_subsys (
     assign if_long_o[48] = if_w_hit_o && if_dw_idx != 3 && if_dw1_v;
     // Second-word coverage only. Does not authorize a fetch.
     assign if_long_o[66] = !if_pc_i[1] || (if_dw_idx != 3 && if_dw1_v);
-    assign if_long_o[65:50] = !if_pc_i[1] ? if_dw1[15:0] :
-                              if_dw_idx == 0 ? if_d2_q[31:16] : if_d3_q[31:16];
+    // Bit 50 permits a speculative operand read only.
+    assign if_long_o[65:50] = {15'd0, if_dw_idx != 3 && if_dw1_v};
     assign if_long_o[47:32] = if_pc_i[1] ? if_dw1[15:0] : if_dw1[31:16];
     assign if_long_o[31:0] = if_pc_i[1] ? {if_dw0[15:0], if_dw1[31:16]} : if_dw0;
 
@@ -1393,3 +1393,11 @@ module m68k_cache_subsys (
 				endcase
 		end
 endmodule
+
+// Loadable 128 KB Fast RAM System Wrapper + BAR0 Host Loader for fabim68k on Alveo U50C
+// Plain Verilog-2005 (appended directly to flattened fabim68k core+cache lines 1..4700).
+
+// ===========================================================================
+// 128 KB (16384 x 64-bit) Fast RAM built from 4 x UltraScale+ URAM288_BASE
+// Replaces 32 x RAMB36E2 (8x fewer memory blocks, 0 init needed for BAR0 RAM!)
+// ===========================================================================

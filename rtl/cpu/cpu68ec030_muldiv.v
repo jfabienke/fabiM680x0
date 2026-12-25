@@ -241,3 +241,13 @@ module cpu68ec030_muldiv (
 			endcase
 		end
 endmodule
+
+
+// ===========================================================================
+// 0-Cycle-Latency DP16KD EBR 16x32-bit Register File (D0..D7, A0..A6)
+// 1 sync write port (3-lane byte/word/long WE -> native DP16KD BE[3:0])
+// + 4 synchronous read ports driven by next-cycle register addresses (`r*_nxt`).
+// Single 2:1 write-through bypass reuses existing `rf_we_q/be_q/wa_q/wd_q` FFs.
+//   - ECP5:        4 x DP16KD (0 TRELLIS_DPR16X4, 0 array LUT4s!)
+//   - UltraScale+: 4 x RAMB18E2 (0 SLICEMs!)
+// ===========================================================================

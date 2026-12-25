@@ -12,7 +12,7 @@ from pathlib import Path
 EXPECTED_EXACT = {
     "DSP48E2": 5,
     "RAMB18E2": 24,
-    "RAMB36E2": 3,
+    "RAMB36E2": 2,
     "URAM288_BASE": 4,
 }
 
@@ -59,7 +59,7 @@ def main() -> int:
     ap.add_argument("--json-netlist", type=Path, required=True)
     ap.add_argument("--out-report", type=Path, required=True)
     ap.add_argument("--max-luts", type=int, default=14500)
-    ap.add_argument("--expected-ffs", type=int, default=3561)
+    ap.add_argument("--expected-ffs", type=int, default=3560)
     args = ap.parse_args()
 
     errors: list[str] = []

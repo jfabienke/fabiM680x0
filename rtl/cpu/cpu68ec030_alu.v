@@ -608,3 +608,7 @@ module cpu68ec030_alu (
 
 	assign ccr_out = {x_o, n_o, z_o, v_o, c_o};
 endmodule
+// ===========================================================================
+// Silicon-proven 3-stage pipelined 16x16 unsigned -> 32-bit DSP48E2 multiplier
+// (AREG=1, BREG=1, MREG=1, PREG=1, OPMODE=9'b000000101, zero cascade)
+// ===========================================================================

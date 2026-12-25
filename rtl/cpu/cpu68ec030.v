@@ -234,6 +234,7 @@ module cpu68ec030 (
     wire mem_issue;
     wire fast_miss = state == 6 && core_ready && !dlb_fast_hit_i;
     wire [15:0] id_word = pending_load ? mem_word : bus_rdata[15:0];
+    wire [8:0] opcode_hints;
     wire [3:0] id_class = id_word[15:12];
     wire id_moveq = id_class == 7;
     wire id_move = id_class < 4;
@@ -308,13 +309,13 @@ module cpu68ec030 (
     reg [15:0] third_word;
     reg third_valid;
     always @(posedge clk) begin
-        third_word <= if_long_i[65:50];
+        third_word <= 16'd0;
         third_valid <= 1'b0;
     end
-    wire ext_cmpi = (id_word & 16'hff38) == 16'h0c00 && id_word[7:6] != 3;
-    wire ext_cmpa = (id_word & 16'hf0ff) == 16'hb0fc;
+    wire ext_cmpi = opcode_hints[5];
+    wire ext_cmpa = opcode_hints[6];
     wire ext_lea = (id_word & 16'hf1f8) == 16'h41e8;
-    wire wide_ext = ext_cmpa ? id_word[8] : ext_cmpi && id_word[7:6] == 2;
+    wire wide_ext = opcode_hints[7];
     wire cc_bus_ok;
     // Exclude BRA, BSR, short and long branches, and a pending load.
     wire fallthrough = !pending_load && id_word[15:12] == 6 && |id_word[11:9] &&
@@ -322,8 +323,12 @@ module cpu68ec030 (
     wire can_dispatch = state == 4 && !predicted && !ex_pending && !irq_take &&
                     !trace_t1_start && !trace_t0_start &&
                     (ext_cmpi || ext_cmpa || ext_lea || fallthrough);
-    wire short_dispatch = can_dispatch && !wide_ext && ahead_valid && second_valid && if_long_i[49];
+    // The queue and ROM outputs are registered. Cache permission
+    // controls commit only. A preview never authorizes a request or write.
+    wire short_preview = can_dispatch && !wide_ext && ahead_valid && second_valid;
+    wire short_dispatch = short_preview && if_long_i[49];
     wire long_dispatch = can_dispatch && wide_ext && if_long_i[48];
+    wire wide_preview = can_dispatch && wide_ext && if_long_i[50];
     wire dispatch = short_dispatch || long_dispatch;
     // Every consumed word is in the line validated on the previous edge.
     // The live snoop and maintenance check is still mandatory.
@@ -336,13 +341,12 @@ module cpu68ec030 (
 
     // Keep an isolated MOVE on the single-cycle path. Eligibility does not
     // depend on the next cache hit or its instruction bits.
-    reg id_eligible;
+    wire id_eligible = opcode_hints[0];
     // Keep EX pairs on their byte forwarding path. An isolated CMP, CMPA
     // or TST can update flags in ID with no register write or EX drain.
-    wire test_reg = id_word[15:8] == 8'h4a && id_word[7:6] != 3 &&
-                    (id_word[5:3] == 0 || (id_word[5:3] == 1 && id_word[7:6] != 0));
-    wire cmp_addr = id_class == 4'hb && id_word[7:6] == 3 && id_word[5:4] == 0;
-    wire cmp_data = id_cmp && id_word[7:6] != 3 && id_word[5:3] == 0;
+    wire test_reg = opcode_hints[1];
+    wire cmp_addr = opcode_hints[2];
+    wire cmp_data = opcode_hints[3];
     wire direct_flags = state == 4 && !ex_pending && (test_reg || cmp_addr || cmp_data);
     wire [31:0] flag_rhs = id_word[3] ? rf_dc : rf_db;
     wire [31:0] immediate_rhs = wide_ext ? if_long_i[31:0] :
@@ -361,12 +365,12 @@ module cpu68ec030 (
     wire flag_v = !test_reg && (lhs_n != rhs_n) && (lhs_n != flag_n);
     wire flag_c = !test_reg && ((lhs_n == rhs_n) ? flag_n : rhs_n);
     wire [4:0] compared = {ccr[4], flag_n, flag_z, flag_v, flag_c};
-    wire direct_sum = state == 4 && !ex_pending && (id_word & 16'hf1f8) == 16'hd080;
+    wire direct_sum = state == 4 && !ex_pending && opcode_hints[4];
     wire [32:0] dn_sum = {1'b0, rf_da} + {1'b0, rf_db};
     wire sum_overflow = (rf_da[31] == rf_db[31]) && (rf_da[31] != dn_sum[31]);
     wire [4:0] sum_flags = {dn_sum[32], dn_sum[31], dn_sum[31:0] == 0, sum_overflow, dn_sum[32]};
-    wire id_hot = state == 4 && id_eligible && !direct_flags && !direct_sum &&
-                  (!(id_moveq || id_move) || ex_pending);
+    wire solo_hot = opcode_hints[8];
+    wire id_hot = state == 4 && (ex_pending ? id_eligible : solo_hot);
     always @(posedge clk or negedge cpu_reset_n) begin
         if (!cpu_reset_n)
             ex_pending <= 1'b0;
@@ -420,6 +424,8 @@ module cpu68ec030 (
 		.ccr_out(alu_ccr_out)
 	);
 	reg md_start;
+    wire md_launch = state == 7'd54 && ir[15:12] != 4'hc;
+    wire md_long = ir[15:12] == 4'h4;
 	reg md_is_div;
 	reg md_is_signed;
 	reg md_is_word;
@@ -685,7 +691,7 @@ module cpu68ec030 (
             $fatal(1, "Instruction returned on the data hit port");
 `endif
     wire [45:0] dec_q;
-	always @(posedge clk) id_eligible <= hot_opcode(dec_op_in);
+	
 `ifndef SYNTHESIS
     always @(posedge clk)
         if (cpu_reset_n && state == 4 && id_eligible !== hot_opcode(id_word))
@@ -694,7 +700,7 @@ module cpu68ec030 (
     m68k_dec_rom u_dec_rom (
 		.clk(clk),
 		.op_i(dec_op_in),
-		.dout_o(dec_q)
+		.dout_o(dec_q), .hints(opcode_hints)
 	);
 `ifndef SYNTHESIS
 	wire [45:0] _sim_dec_check;
@@ -820,7 +826,7 @@ module cpu68ec030 (
 	`FABI_KEEP reg req_wdata_we_k;
 	reg [31:0] req_wdata_din;
 	`FABI_KEEP reg rf_wd_q_we_k;
-	`FABI_KEEP reg [1:0] rf_wd_q_sel_k;
+	reg [1:0] rf_wd_q_sel_k;
 	reg [31:0] rf_wd_q_din;
 	`FABI_KEEP reg rf_wb2_data_we_k;
 	reg [31:0] rf_wb2_data_din;
@@ -861,12 +867,6 @@ module cpu68ec030 (
 	reg [31:0] nxt_caar;
 	`FABI_KEEP reg if_hit_pc_o_we_k;
 	reg [31:0] nxt_if_hit_pc_o;
-	`FABI_KEEP reg md_op_a_lo_we_k;
-	reg [31:0] nxt_md_op_a_lo;
-	`FABI_KEEP reg md_op_a_hi_we_k;
-	reg [31:0] nxt_md_op_a_hi;
-	`FABI_KEEP reg md_op_b_we_k;
-	reg [31:0] nxt_md_op_b;
 	`FABI_KEEP reg ir_we_k;
 	reg [15:0] nxt_ir;
 	`FABI_KEEP reg ea_ext_pc_we_k;
@@ -945,11 +945,6 @@ module cpu68ec030 (
     wire [31:0] signed_extension = {{16{fetch_word[15]}}, fetch_word};
     reg prepare_src, prepare_ea;
     wire [31:0] after_target = predicted_pc + 32'd2;
-	reg nxt_md_start;
-	reg nxt_md_is_div;
-	reg nxt_md_is_signed;
-	reg nxt_md_is_word;
-	reg nxt_md_is_64bit;
 	reg [7:0] nxt_bus_iack_vec;
 	reg [2:0] nxt_ea_mode;
 	reg [2:0] nxt_ea_reg;
@@ -1035,7 +1030,7 @@ module cpu68ec030 (
                         if_w_hit_i && !irq_take && !pc[0] &&
                         !(trace_t1_start || (trace_t0_start && flow_changed));
     wire [1:0] read_src = (state == 6 || state == 7) ? (reply_opcode ? 2'd2 : 2'd1) :
-                          _bus_is_pc && !long_dispatch ? 2'd3 :
+                          _bus_is_pc && !dispatch ? 2'd3 :
                           (state == 12 || state == 14) ? 2'd0 : 2'd2;
 `ifndef SYNTHESIS
     always @(posedge clk)
@@ -1117,10 +1112,15 @@ module cpu68ec030 (
 `endif
 
 	`FABI_KEEP reg [31:0] wr_d_mux;
-    reg [31:0] shared_d;
+    `ifndef SYNTHESIS
+    reg [31:0] shared_d, ref_primary, ref_rf_data;
+    always @(posedge clk)
+        if (cpu_reset_n && !fast_miss && rf_wd_q_we_k && rf_wd_q_din !== ref_rf_data)
+            $fatal(1, "RF data mismatch in state %0d at %h", state, op_pc);
+`endif
     // EXG is the only operation with A7 as the secondary destination.
     wire secondary_sp = _wr_en && _wr_a != 15 && _w2_en && _w2_a == 15;
-    wire [31:0] bank_data = !secondary_sp ? shared_d :
+    wire [31:0] bank_data = !secondary_sp ? wr_d_mux :
                             w2_d_sel_k == 1 ? rf_da : rf_dd_sp;
 `ifndef SYNTHESIS
     always @(posedge clk) begin
@@ -1147,7 +1147,7 @@ module cpu68ec030 (
 		pc_we_k = 1'b0; pc_sel_k = 3'd1;
 		req_addr_we_k = 1'b0;
 		req_wdata_we_k = 1'b0;
-		rf_wd_q_we_k = 1'b0; rf_wd_q_sel_k = 2'd0;
+		rf_wd_q_we_k = 1'b0; rf_wd_q_sel_k = 2'd3;
 		rf_wb2_data_we_k = 1'b0;
 		usp_we_k = 1'b0; usp_sel_k = 2'd0;
 		isp_we_k = 1'b0; isp_sel_k = 3'd0;
@@ -1163,9 +1163,6 @@ module cpu68ec030 (
 		cacr_we_k = 1'b0; nxt_cacr = 32'd0;
 		caar_we_k = 1'b0; nxt_caar = 32'd0;
 		if_hit_pc_o_we_k = 1'b0; nxt_if_hit_pc_o = 32'd0;
-		md_op_a_lo_we_k = 1'b0; nxt_md_op_a_lo = 32'd0;
-		md_op_a_hi_we_k = 1'b0; nxt_md_op_a_hi = 32'd0;
-		md_op_b_we_k = 1'b0; nxt_md_op_b = 32'd0;
 		ir_we_k = 1'b0; nxt_ir = 16'd0;
 		ea_ext_pc_we_k = 1'b0; nxt_ea_ext_pc = 32'd0;
 		f_base_we_k = 1'b0; nxt_f_base = 32'd0;
@@ -1217,11 +1214,6 @@ module cpu68ec030 (
 		nxt_dcache_clear_all = 1'b0;
 		nxt_dcache_clear_entry = 1'b0;
 		nxt_if_hit_consume_o = 1'b0;
-		nxt_md_start = 1'b0;
-		nxt_md_is_div = md_is_div;
-		nxt_md_is_signed = md_is_signed;
-		nxt_md_is_word = md_is_word;
-		nxt_md_is_64bit = md_is_64bit;
 		nxt_bus_iack_vec = bus_iack_vec;
 		nxt_ea_mode = ea_mode;
 		nxt_ea_reg = ea_reg;
@@ -1274,7 +1266,7 @@ module cpu68ec030 (
 			_bus_s = 2'd0; _bus_fc = 3'd0; _bus_rmw = 1'b0; _bus_ret = 7'd0;
 			_exc_vec = 12'd0; _exc_fmt2 = 1'b0; _exc_use_pc = 1'b0; _exc_ea_sel = 2'd0; _exc_ssw_sel = 2'd0;
 			_lsr_w = 16'd0;
-			_wr_en = 1'b0; _w2_en = 1'b0; _wr_a = 4'd0; _w2_a = 4'd0; _wr_be = 3'd0; _w2_be = 3'd0; nxt_md_start = 1'b0;
+			_wr_en = 1'b0; _w2_en = 1'b0; _wr_a = 4'd0; _w2_a = 4'd0; _wr_be = 3'd0; _w2_be = 3'd0;
 			nxt_cpu_reset_instr = 1'b0;
 			nxt_icache_clear_all = 1'b0;
 			nxt_icache_clear_entry = 1'b0;
@@ -1455,18 +1447,7 @@ module cpu68ec030 (
 					end
 				end
 				EX_DRAIN: _do_done = 1'b1;
-                7'd4: if (short_dispatch) begin
-                    ir_we_k = 1'b1;
-                    nxt_ir = id_word;
-                    if (ext_lea) begin
-                        _ea_m = 3'd5;
-                        _wr_en = 1'b1;
-                        _wr_a = {1'b1, id_word[11:9]};
-                        _wr_be = 3'b111;
-                        wr_d_sel_k = 5'd20;
-                    end
-                    _do_done = 1'b1;
-                end else if (direct_flags || direct_sum) begin
+                7'd4: if (direct_flags || direct_sum) begin
                     ir_we_k = 1'b1;
                     nxt_ir = bus_rdata[15:0];
                     _do_done = 1'b1;
@@ -1871,30 +1852,7 @@ module cpu68ec030 (
                     wr_d_sel_k = 5'd22;
                     _do_done = 1'b1;
                 end
-                7'd54: if (ir[15:12] == 4'hc)
-                    nxt_state = WORD_PRODUCT;
-                else begin
-                    if (ir[15:12] == 4'h4) begin
-						nxt_md_is_word = 1'b0;
-						nxt_md_is_div = ir[6];
-						nxt_md_is_signed = ext_w0[11];
-						nxt_md_is_64bit = ext_w0[10];
-						begin md_op_a_lo_we_k = 1'b1; nxt_md_op_a_lo = rf_da; end
-						begin md_op_a_hi_we_k = 1'b1; nxt_md_op_a_hi = rf_db; end
-						begin md_op_b_we_k = 1'b1; nxt_md_op_b = ea_val; end
-					end
-					else begin
-						nxt_md_is_word = 1'b1;
-						nxt_md_is_div = ir[15:12] == 4'h8;
-						nxt_md_is_signed = ir[8];
-						nxt_md_is_64bit = 1'b0;
-						begin md_op_a_lo_we_k = 1'b1; nxt_md_op_a_lo = rf_dc; end
-						begin md_op_a_hi_we_k = 1'b1; nxt_md_op_a_hi = 32'd0; end
-						begin md_op_b_we_k = 1'b1; nxt_md_op_b = ea_val; end
-					end
-					nxt_md_start = 1'b1;
-					nxt_state = 7'd55;
-				end
+                7'd54: nxt_state = md_launch ? 7'd55 : WORD_PRODUCT;
 				7'd55:
 					if (md_done) begin
 						if (md_div_zero) begin
@@ -2375,7 +2333,7 @@ module cpu68ec030 (
 					nxt_rf_we_q = 1'b1;
 					nxt_rf_be_q = rf_wb2_be;
 					nxt_rf_wa_q = rf_wb2_addr;
-					begin rf_wd_q_we_k = 1'b1; rf_wd_q_sel_k = 2'd0; end
+					begin rf_wd_q_we_k = 1'b1; rf_wd_q_sel_k = 2'd0; wr_d_sel_k = 5'd24; end
 					nxt_rf_wb2_pending = 1'b0;
 					_do_done = 1'b1;
 				end
@@ -2544,7 +2502,14 @@ module cpu68ec030 (
             inline_target = state == 4 && _do_ea && !_ea_rd && _bus_is_pc &&
                             (_bus_ret == 9 || _bus_ret == 10 || _bus_ret == 11) &&
                             (_ea_ret == 26 || _ea_ret == 27 || _ea_ret == 28 || _ea_ret == 29);
-            if (long_dispatch) operand_state = 4;
+            // Preselect LEA data even on a withdrawn hit. The ordinary
+            // extension read and fault paths leave the write disabled.
+            if (state == 4 && ext_lea) begin
+                _wr_a = {1'b1, id_word[11:9]};
+                _wr_be = 3'b111;
+                wr_d_sel_k = 5'd20;
+            end
+            if (short_preview || wide_preview) operand_state = 4;
             else if (inline_target)
                 operand_state = _ea_ret;
             else if (id_hot || _do_done || (_do_bus && _bus_wr && _bus_ret == 5))
@@ -2565,7 +2530,7 @@ module cpu68ec030 (
             // Snapshot the PC selection before checking the live cache
             // tag. A miss can waste a read but cannot validate a wrong
             // line. The cache compares its registered set with if_pc_o.
-            likely_decode = long_dispatch || state == 3 || state == 5 ||
+            likely_decode = dispatch || state == 3 || state == 5 ||
                             (_do_done && !_pc_mod && !predicted) ||
                             (predicted && cc_bus_ok) ||
                             (id_hot && (issue_pair || pair_address));
@@ -2586,10 +2551,10 @@ module cpu68ec030 (
                 3'd6: fetch_set = _bd_val[12:4];
                 default: fetch_set = aux_val[12:4];
             endcase
-            pc_src = long_dispatch ? 3'd1 :
+            pc_src = dispatch ? 3'd1 :
                          consume_target ? 3'd7 : pc_sel_k;
             if (_do_done) begin
-				if (!stale_reply && (dispatch || if_w_hit_i) && (predicted ? (cc_bus_ok && !trace_t0_start) : !_pc_mod) && !_do_lsr && !_do_bus && !_do_exc && !_do_ea
+				if (!stale_reply && if_w_hit_i && (predicted ? (cc_bus_ok && !trace_t0_start) : !_pc_mod) && !_do_lsr && !_do_bus && !_do_exc && !_do_ea
 				    && !(state == 7'd78 || state == 7'd80 || state == 7'd81 || state == 7'd97)
 				    && !(trace_t1_start || (trace_t0_start && flow_changed))
 				    && !irq_take && !pc[0]
@@ -2620,7 +2585,10 @@ module cpu68ec030 (
 					begin bus_rdata_we_k = 1'b1; bus_rdata_sel_k = 2'd3; end
 					nxt_if_hit_consume_o = 1'b1;
 					begin if_hit_pc_o_we_k = 1'b1; nxt_if_hit_pc_o = pc; end
-					if (long_dispatch) begin
+					if (dispatch) begin
+                        if (short_dispatch && ext_lea)
+                            _wr_en = 1'b1;
+                        pc_we_k = 1'b1;
                         nxt_in_berr_or_rst_frame = 1'b0;
                         op_pc_we_k = 1'b1;
                         nxt_op_pc = following_pc;
@@ -2731,7 +2699,8 @@ module cpu68ec030 (
 			4'd15: bus_wd_mux = _bd_val;
             default: bus_wd_mux = {20'h00001, exc_vec_off};
 		endcase
-		case (wr_d_sel_k)
+		`ifndef SYNTHESIS
+        case (wr_d_sel_k)
             5'd23: shared_d = movec_wr_val;
 			5'd0: shared_d = 32'd0;
 			5'd1: shared_d = {{16{alu_src_in[15]}}, alu_src_in[15:0]};
@@ -2758,6 +2727,43 @@ module cpu68ec030 (
             default: shared_d = _ea_an_upd;
 		endcase
         case (wr_d_sel_k)
+			5'd7: ref_primary = rf_db;
+			5'd8: ref_primary = ea_val;
+			5'd11: ref_primary = {16'd0, wr_d_lo16_k};
+			5'd14: ref_primary = aux_val;
+			5'd15: ref_primary = md_res_lo;
+			5'd16: ref_primary = md_res_hi;
+			5'd19: ref_primary = src_val;
+            5'd22: ref_primary = word_product;
+            default: ref_primary = shared_d;
+        endcase
+`endif
+        case (wr_d_sel_k)
+            5'd23: wr_d_mux = movec_wr_val;
+			5'd0: wr_d_mux = 32'd0;
+			5'd1: wr_d_mux = {{16{alu_src_in[15]}}, alu_src_in[15:0]};
+			5'd2: wr_d_mux = alu_src_in;
+			5'd3: wr_d_mux = au1;
+			5'd4: wr_d_mux = rf_dc_sp;
+			5'd5: wr_d_mux = usp;
+			5'd6: wr_d_mux = sp_au;
+
+
+			5'd9: wr_d_mux = alu_res_out;
+			5'd10: wr_d_mux = ea_addr;
+
+			5'd12: wr_d_mux = bus_rdata;
+			5'd13: wr_d_mux = bus_sext16;
+
+
+
+			5'd17: wr_d_mux = ea_val_sext;
+			5'd18: wr_d_mux = movec_rd_val;
+
+			5'd21: wr_d_mux = (bus_ret_state == 49 ? exec_sz == 1 : alu_src_sext16) ? {{16{_bd_val[15]}}, _bd_val[15:0]} : _bd_val;
+
+            5'd24: wr_d_mux = rf_wb2_data;
+		
 			5'd7: wr_d_mux = rf_db;
 			5'd8: wr_d_mux = ea_val;
 			5'd11: wr_d_mux = {16'd0, wr_d_lo16_k};
@@ -2766,7 +2772,7 @@ module cpu68ec030 (
 			5'd16: wr_d_mux = md_res_hi;
 			5'd19: wr_d_mux = src_val;
             5'd22: wr_d_mux = word_product;
-            default: wr_d_mux = shared_d;
+            default: wr_d_mux = _ea_an_upd;
         endcase
 		case (w2_d_sel_k)
 			3'd0: w2_d_mux = 32'd0;
@@ -2790,12 +2796,15 @@ module cpu68ec030 (
 		endcase
 		req_addr_din = bus_a_mux;
 		req_wdata_din = bus_wd_mux;
-		case (rf_wd_q_sel_k)
-			2'd0: rf_wd_q_din = rf_wb2_data;
-			2'd1: rf_wd_q_din = 32'd0;
-			2'd2: rf_wd_q_din = w2_d_mux;
-			default: rf_wd_q_din = wr_d_mux;
+		rf_wd_q_din = _wr_a == 15 ? w2_d_mux : wr_d_mux;
+`ifndef SYNTHESIS
+        case (rf_wd_q_sel_k)
+			2'd0: ref_rf_data = rf_wb2_data;
+			2'd1: ref_rf_data = 32'd0;
+			2'd2: ref_rf_data = w2_d_mux;
+			default: ref_rf_data = ref_primary;
 		endcase
+`endif
 		rf_wb2_data_din = w2_d_mux;
 		case (usp_sel_k)
 			2'd0: usp_din = rf_dc_sp;
@@ -3028,6 +3037,14 @@ module cpu68ec030 (
     // discard the speculative read. Always preserve the actual FSM state.
     wire prefetch_decode = (state == 6 || state == 7) &&
                            (load_to_dn || load_to_an || bus_ret_state == 4 || bus_ret_state == 5);
+
+`ifndef SYNTHESIS
+    always @(posedge clk)
+        if (cpu_reset_n && wide_preview != long_dispatch &&
+            (!wide_preview || nxt_state != 6 || !nxt_req_valid || nxt_req_write ||
+             nxt_if_hit_consume_o || op_pc_we_k || _wr_en || _w2_en))
+            $fatal(1, "Wide preview escaped an extension miss at %h", pc);
+`endif
     wire [6:0] rf_read_state = (prefetch_decode || preview_load || cmp_hint) ? 7'd4 : operand_state;
 `ifndef SYNTHESIS
     always @(posedge clk)
@@ -3558,14 +3575,16 @@ module cpu68ec030 (
 			dcache_clear_entry <= nxt_dcache_clear_entry;
 			if_hit_consume_o <= !fast_miss && nxt_if_hit_consume_o;
 			if (if_hit_pc_o_we_k) if_hit_pc_o <= nxt_if_hit_pc_o;
-			md_start <= nxt_md_start;
-			md_is_div <= nxt_md_is_div;
-			md_is_signed <= nxt_md_is_signed;
-			md_is_word <= nxt_md_is_word;
-			md_is_64bit <= nxt_md_is_64bit;
-			if (md_op_a_lo_we_k) md_op_a_lo <= nxt_md_op_a_lo;
-			if (md_op_a_hi_we_k) md_op_a_hi <= nxt_md_op_a_hi;
-			if (md_op_b_we_k) md_op_b <= nxt_md_op_b;
+			md_start <= md_launch;
+            if (md_launch) begin
+                md_is_word <= !md_long;
+                md_is_div <= md_long ? ir[6] : ir[15:12] == 4'h8;
+                md_is_signed <= md_long ? ext_w0[11] : ir[8];
+                md_is_64bit <= md_long && ext_w0[10];
+                md_op_a_lo <= md_long ? rf_da : rf_dc;
+                md_op_a_hi <= md_long ? rf_db : 32'd0;
+                md_op_b <= ea_val;
+            end
 			if (test_reply) ir <= if_word_i; else if (mem_issue) ir <= mem_word; else if (ir_we_k) ir <= nxt_ir;
 			if (!fast_miss && bus_rdata_we_k) bus_rdata <= bus_rdata_din;
 			bus_iack_vec <= nxt_bus_iack_vec;
