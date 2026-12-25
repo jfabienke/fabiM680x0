@@ -32,7 +32,13 @@ module m68k_regfile_port_ebr (
 	end
 endmodule
 
-module m68k_regfile_ebr (
+module m68k_regfile_ebr #(
+`ifdef FABIM68K_FF_RF
+	parameter integer USE_EBR_RF = 0
+`else
+	parameter integer USE_EBR_RF = 1
+`endif
+) (
 	input  wire        clk,
 	input  wire        we_q,
 	input  wire [2:0]  be_q,
@@ -48,58 +54,98 @@ module m68k_regfile_ebr (
 	output wire [31:0] dc,
 	output wire [31:0] dd
 );
-	// All 4 DP16KD write ports driven DIRECTLY from registered FFs (zero comb before EBR write!)
-	wire [31:0] raw_a, raw_b, raw_c, raw_d;
-	m68k_regfile_port_ebr u_pa (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(ra_nxt), .rdata_q(raw_a));
-	m68k_regfile_port_ebr u_pb (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(rb_nxt), .rdata_q(raw_b));
-	m68k_regfile_port_ebr u_pc (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(rc_nxt), .rdata_q(raw_c));
-	m68k_regfile_port_ebr u_pd (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(rd_nxt), .rdata_q(raw_d));
-
-	// Stage-1 bypass (same-edge R/W collision on EBR write of W0) + registered read addr + SP select
-	reg [31:0] b1_wd;
-	reg [2:0]  b1_hit_a_l, b1_hit_b_l, b1_hit_c_l, b1_hit_d_l;
-	reg [3:0]  ra_q, rb_q, rc_q, rd_q;
-	reg        rc_sp_q, rd_sp_q;
+	reg [3:0] ra_q, rb_q, rc_q, rd_q;
+	reg       rc_sp_q, rd_sp_q;
 	initial begin
-		b1_wd = 32'd0;
-		b1_hit_a_l = 3'd0; b1_hit_b_l = 3'd0; b1_hit_c_l = 3'd0; b1_hit_d_l = 3'd0;
 		ra_q = 4'd0; rb_q = 4'd0; rc_q = 4'd0; rd_q = 4'd0;
 		rc_sp_q = 1'b0; rd_sp_q = 1'b0;
 	end
 	always @(posedge clk) begin
-		b1_wd      <= wdata_q;
-		b1_hit_a_l <= {3{we_q && (ra_nxt == waddr_q)}} & be_q;
-		b1_hit_b_l <= {3{we_q && (rb_nxt == waddr_q)}} & be_q;
-		b1_hit_c_l <= {3{we_q && (rc_nxt == waddr_q)}} & be_q;
-		b1_hit_d_l <= {3{we_q && (rd_nxt == waddr_q)}} & be_q;
-		ra_q       <= ra_nxt;
-		rb_q       <= rb_nxt;
-		rc_q       <= rc_nxt;
-		rd_q       <= rd_nxt;
-		rc_sp_q    <= (rc_nxt == 4'd15);
-		rd_sp_q    <= (rd_nxt == 4'd15);
+		ra_q    <= ra_nxt;
+		rb_q    <= rb_nxt;
+		rc_q    <= rc_nxt;
+		rd_q    <= rd_nxt;
+		rc_sp_q <= (rc_nxt == 4'd15);
+		rd_sp_q <= (rd_nxt == 4'd15);
 	end
 
-	// Stage-0 bypass (W1 in we_q) + A7/SP fold for ports C & D (still ONLY 1 LUT4 after DP16KD Tco!)
-	wire [2:0] hit0_a_l = {3{we_q && (ra_q == waddr_q)}} & be_q;
-	wire [2:0] hit0_b_l = {3{we_q && (rb_q == waddr_q)}} & be_q;
-	wire [2:0] hit0_c_l = {3{we_q && (rc_q == waddr_q)}} & be_q;
-	wire [2:0] hit0_d_l = {3{we_q && (rd_q == waddr_q)}} & be_q;
+	generate
+		if (USE_EBR_RF != 0) begin : g_ebr
+			// All 4 DP16KD write ports driven DIRECTLY from registered FFs (zero comb before EBR write!)
+			wire [31:0] raw_a, raw_b, raw_c, raw_d;
+			m68k_regfile_port_ebr u_pa (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(ra_nxt), .rdata_q(raw_a));
+			m68k_regfile_port_ebr u_pb (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(rb_nxt), .rdata_q(raw_b));
+			m68k_regfile_port_ebr u_pc (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(rc_nxt), .rdata_q(raw_c));
+			m68k_regfile_port_ebr u_pd (.clk(clk), .we(we_q), .be(be_q), .waddr(waddr_q), .wdata(wdata_q), .raddr_nxt(rd_nxt), .rdata_q(raw_d));
 
-	wire [2:0] byp_a_l = hit0_a_l | b1_hit_a_l;
-	wire [2:0] byp_b_l = hit0_b_l | b1_hit_b_l;
-	wire [2:0] byp_c_l = hit0_c_l | b1_hit_c_l | {3{rc_sp_q}};
-	wire [2:0] byp_d_l = hit0_d_l | b1_hit_d_l | {3{rd_sp_q}};
+			// Stage-1 bypass (same-edge R/W collision on EBR write of W0)
+			reg [31:0] b1_wd;
+			reg [2:0]  b1_hit_a_l, b1_hit_b_l, b1_hit_c_l, b1_hit_d_l;
+			initial begin
+				b1_wd = 32'd0;
+				b1_hit_a_l = 3'd0; b1_hit_b_l = 3'd0; b1_hit_c_l = 3'd0; b1_hit_d_l = 3'd0;
+			end
+			always @(posedge clk) begin
+				b1_wd      <= wdata_q;
+				b1_hit_a_l <= {3{we_q && (ra_nxt == waddr_q)}} & be_q;
+				b1_hit_b_l <= {3{we_q && (rb_nxt == waddr_q)}} & be_q;
+				b1_hit_c_l <= {3{we_q && (rc_nxt == waddr_q)}} & be_q;
+				b1_hit_d_l <= {3{we_q && (rd_nxt == waddr_q)}} & be_q;
+			end
 
-	wire [31:0] byp_da = {hit0_a_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_a_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_a_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
-	wire [31:0] byp_db = {hit0_b_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_b_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_b_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
-	wire [31:0] byp_dc = rc_sp_q ? sp_cur : {hit0_c_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_c_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_c_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
-	wire [31:0] byp_dd = rd_sp_q ? sp_cur : {hit0_d_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_d_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_d_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
+			// Stage-0 bypass (W1 in we_q) + A7/SP fold for ports C & D (still ONLY 1 LUT4 after DP16KD Tco!)
+			wire [2:0] hit0_a_l = {3{we_q && (ra_q == waddr_q)}} & be_q;
+			wire [2:0] hit0_b_l = {3{we_q && (rb_q == waddr_q)}} & be_q;
+			wire [2:0] hit0_c_l = {3{we_q && (rc_q == waddr_q)}} & be_q;
+			wire [2:0] hit0_d_l = {3{we_q && (rd_q == waddr_q)}} & be_q;
 
-	assign da = {byp_a_l[2] ? byp_da[31:16] : raw_a[31:16], byp_a_l[1] ? byp_da[15:8] : raw_a[15:8], byp_a_l[0] ? byp_da[7:0] : raw_a[7:0]};
-	assign db = {byp_b_l[2] ? byp_db[31:16] : raw_b[31:16], byp_b_l[1] ? byp_db[15:8] : raw_b[15:8], byp_b_l[0] ? byp_db[7:0] : raw_b[7:0]};
-	assign dc = {byp_c_l[2] ? byp_dc[31:16] : raw_c[31:16], byp_c_l[1] ? byp_dc[15:8] : raw_c[15:8], byp_c_l[0] ? byp_dc[7:0] : raw_c[7:0]};
-	assign dd = {byp_d_l[2] ? byp_dd[31:16] : raw_d[31:16], byp_d_l[1] ? byp_dd[15:8] : raw_d[15:8], byp_d_l[0] ? byp_dd[7:0] : raw_d[7:0]};
+			wire [2:0] byp_a_l = hit0_a_l | b1_hit_a_l;
+			wire [2:0] byp_b_l = hit0_b_l | b1_hit_b_l;
+			wire [2:0] byp_c_l = hit0_c_l | b1_hit_c_l | {3{rc_sp_q}};
+			wire [2:0] byp_d_l = hit0_d_l | b1_hit_d_l | {3{rd_sp_q}};
+
+			wire [31:0] byp_da = {hit0_a_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_a_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_a_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
+			wire [31:0] byp_db = {hit0_b_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_b_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_b_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
+			wire [31:0] byp_dc = rc_sp_q ? sp_cur : {hit0_c_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_c_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_c_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
+			wire [31:0] byp_dd = rd_sp_q ? sp_cur : {hit0_d_l[2] ? wdata_q[31:16] : b1_wd[31:16], hit0_d_l[1] ? wdata_q[15:8] : b1_wd[15:8], hit0_d_l[0] ? wdata_q[7:0] : b1_wd[7:0]};
+
+			assign da = {byp_a_l[2] ? byp_da[31:16] : raw_a[31:16], byp_a_l[1] ? byp_da[15:8] : raw_a[15:8], byp_a_l[0] ? byp_da[7:0] : raw_a[7:0]};
+			assign db = {byp_b_l[2] ? byp_db[31:16] : raw_b[31:16], byp_b_l[1] ? byp_db[15:8] : raw_b[15:8], byp_b_l[0] ? byp_db[7:0] : raw_b[7:0]};
+			assign dc = {byp_c_l[2] ? byp_dc[31:16] : raw_c[31:16], byp_c_l[1] ? byp_dc[15:8] : raw_c[15:8], byp_c_l[0] ? byp_dc[7:0] : raw_c[7:0]};
+			assign dd = {byp_d_l[2] ? byp_dd[31:16] : raw_d[31:16], byp_d_l[1] ? byp_dd[15:8] : raw_d[15:8], byp_d_l[0] ? byp_dd[7:0] : raw_d[7:0]};
+		end else begin : g_ff
+			// High-Fmax register-array RF (for UltraScale+ / abundant-FF targets):
+			// Eliminates BRAM Tcko (1.65 ns) and BRAM ADDR Tsetup (0.45 ns) while
+			// preserving exact cycle-accurate read/bypass semantics.
+			(* ram_style = "registers" *) reg [31:0] regs [0:15];
+			integer ri;
+			initial begin
+				for (ri = 0; ri < 16; ri = ri + 1) regs[ri] = 32'd0;
+			end
+			always @(posedge clk) begin
+				if (we_q) begin
+					if (be_q[0]) regs[waddr_q][7:0]   <= wdata_q[7:0];
+					if (be_q[1]) regs[waddr_q][15:8]  <= wdata_q[15:8];
+					if (be_q[2]) regs[waddr_q][31:16] <= wdata_q[31:16];
+				end
+			end
+
+			wire [31:0] raw_a = regs[ra_q];
+			wire [31:0] raw_b = regs[rb_q];
+			wire [31:0] raw_c = regs[rc_q];
+			wire [31:0] raw_d = regs[rd_q];
+
+			wire [2:0] hit0_a_l = {3{we_q && (ra_q == waddr_q)}} & be_q;
+			wire [2:0] hit0_b_l = {3{we_q && (rb_q == waddr_q)}} & be_q;
+			wire [2:0] hit0_c_l = {3{we_q && (rc_q == waddr_q)}} & be_q;
+			wire [2:0] hit0_d_l = {3{we_q && (rd_q == waddr_q)}} & be_q;
+
+			assign da = {hit0_a_l[2] ? wdata_q[31:16] : raw_a[31:16], hit0_a_l[1] ? wdata_q[15:8] : raw_a[15:8], hit0_a_l[0] ? wdata_q[7:0] : raw_a[7:0]};
+			assign db = {hit0_b_l[2] ? wdata_q[31:16] : raw_b[31:16], hit0_b_l[1] ? wdata_q[15:8] : raw_b[15:8], hit0_b_l[0] ? wdata_q[7:0] : raw_b[7:0]};
+			assign dc = rc_sp_q ? sp_cur : {hit0_c_l[2] ? wdata_q[31:16] : raw_c[31:16], hit0_c_l[1] ? wdata_q[15:8] : raw_c[15:8], hit0_c_l[0] ? wdata_q[7:0] : raw_c[7:0]};
+			assign dd = rd_sp_q ? sp_cur : {hit0_d_l[2] ? wdata_q[31:16] : raw_d[31:16], hit0_d_l[1] ? wdata_q[15:8] : raw_d[15:8], hit0_d_l[0] ? wdata_q[7:0] : raw_d[7:0]};
+		end
+	endgenerate
 
 `ifndef SYNTHESIS
 	reg [31:0] _sim_ref [0:15];
