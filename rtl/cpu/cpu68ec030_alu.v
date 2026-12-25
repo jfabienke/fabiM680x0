@@ -109,7 +109,7 @@ module cpu68ec030_alu (
 	wire        hi_ge10    = au_res[7] & (au_res[6] | au_res[5]);
 	wire        hi_eq9     = au_res[7] & ~au_res[6] & ~au_res[5] & au_res[4];
 	wire        abcd_lo_gt = au_c4 | lo_ge10;
-	wire        abcd_hi_gt = au_c8 ? ~((&au_res[7:4]) & lo_ge10) : (hi_ge10 | (lo_ge10 & hi_eq9));
+	wire        abcd_hi_gt = au_c8 | hi_ge10 | (lo_ge10 & hi_eq9);
 	wire [7:0]  bcd_corr   = (op == ALU_ABCD)
 	                         ? ((abcd_lo_gt ? 8'h06 : 8'h00) | (abcd_hi_gt ? 8'h60 : 8'h00))
 	                         : (((~au_c4) ? 8'h06 : 8'h00) | ((~au_c8) ? 8'h60 : 8'h00));
